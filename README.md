@@ -253,6 +253,8 @@ npm test   # rules, engine, picker and Lidarr tests with mocked SUB/WAVE / Navid
 
 No dependencies: Node 22 standard library only.
 
+Every change adds a line to `CHANGELOG.md` under **Unreleased**, in the same commit.
+
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).

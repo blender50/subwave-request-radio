@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+- **README:** the Development section notes that every change adds a `CHANGELOG.md` entry under Unreleased.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
