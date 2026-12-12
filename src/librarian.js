@@ -135,7 +135,12 @@ export class Librarian {
       if (a.result !== 'added' || !a.artistId || a.verified || now - a.at > 7 * 24 * 3600e3) continue;
       try {
         const r = await this.lidarr.ensureMonitored(a.artistId, a.album);
-        if (r.changed) log.warn('lidarr artist was unmonitored; fixed', { artist: a.name, album: a.album, searched: r.searched });
+        // Routine: Lidarr's own refresh of a new artist saves over our "monitored" flag within a
+        // minute or so. Info, not a warning; it's only worth a warning if it keeps happening.
+        if (r.changed) {
+          a.remonitored = (a.remonitored || 0) + 1;
+          (a.remonitored > 2 ? log.warn : log.info)('lidarr: monitored again after its refresh', { artist: a.name, album: a.album, searched: r.searched, times: a.remonitored });
+        }
         else if (now - a.at > 30 * 60e3) a.verified = true;
       } catch (e) {
         log.warn('lidarr monitor check failed', { artist: a.name, err: e.message });
@@ -149,6 +154,13 @@ export class Librarian {
   async addOne(name) {
     const found = await this.lidarr.lookup(name);
     if (!found) return { result: 'not-found' };
+    if (this.cfg.albumPick === 'newest') {
+      // One step: Lidarr monitors and searches its latest album itself. We only read back which one.
+      const artist = await this.lidarr.addArtist(found, { latest: true });
+      const albums = await this.lidarr.waitForAlbums(artist.id);
+      const album = albums.find((a) => a.monitored) || chooseAlbum(albums, { pick: 'newest' });
+      return album ? { result: 'added', artistId: artist.id, album: album.title } : { result: 'added-no-album', artistId: artist.id };
+    }
     const artist = await this.lidarr.addArtist(found);
     const albums = await this.lidarr.waitForAlbums(artist.id);
     const popularTitles = this.cfg.albumPick === 'popular' ? await this.sim.topAlbumTitles(name) : [];

@@ -40,7 +40,7 @@ function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => alb
     configured: true,
     known: async () => ({ names: new Set(inLidarr.map((n) => n.toLowerCase())), ids: new Set() }),
     lookup: async (name) => (name === 'Nobody Real' ? null : { artistName: name, foreignArtistId: `mb-${name}` }),
-    addArtist: async (f) => (calls.push(['add', f.artistName]), { id: calls.length }),
+    addArtist: async (f, o = {}) => (calls.push(o.latest ? ['add-latest', f.artistName] : ['add', f.artistName]), { id: calls.length }),
     waitForAlbums: async (id) => albumsFor(id),
     api: async (method, path) => (path.startsWith('/album') ? albums : {}),
     monitorAndSearch: async (id, artistId) => calls.push(['search', id, artistId]),
@@ -137,4 +137,26 @@ test('ensureMonitored: monitors artist and album, searches only when the album h
   assert.ok(a.log.includes('POST /command'));
   const b = await run(10);
   assert.deepEqual(b.r, { changed: true, searched: false });
+});
+
+test('newest: one-step add (Lidarr monitors and searches its latest album); nothing for us to monitor or search', async () => {
+  const { l, calls } = lib();
+  l.cfg.albumPick = 'newest';
+  await l.onSeed('Sarah Harmer');
+  assert.deepEqual(calls, [['add-latest', 'Kathleen Edwards']], 'no separate monitor/search step');
+  assert.equal(l.state.attempted['kathleen edwards'].result, 'added');
+  assert.ok(l.state.attempted['kathleen edwards'].album, 'records which album Lidarr picked');
+});
+
+test('addArtist sends Lidarr\'s Latest Album option only for the one-step add', async () => {
+  const { Lidarr } = await import('../src/lidarr.js');
+  const sent = [];
+  const l = new Lidarr({ url: 'http://x', key: 'k' });
+  l.defaults = async () => ({ rootFolderPath: '/m', qualityProfileId: 2, metadataProfileId: 1 });
+  l.api = async (m, p, b) => (sent.push(b), { id: 9 });
+  await l.addArtist({ artistName: 'A' }, { latest: true });
+  await l.addArtist({ artistName: 'B' });
+  assert.deepEqual(sent[0].addOptions, { monitor: 'latest', searchForMissingAlbums: true });
+  assert.equal(sent[0].monitorNewItems, 'none');
+  assert.deepEqual(sent[1].addOptions, { monitor: 'none', searchForMissingAlbums: false });
 });

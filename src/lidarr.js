@@ -50,14 +50,17 @@ export class Lidarr {
     return this._defaults;
   }
 
-  async addArtist(found) {
+  // latest = Lidarr's own "Monitor: Latest Album" + search, in one step: Lidarr monitors and searches
+  // just its newest album itself, so nothing is left for its post-add refresh to undo. Otherwise the
+  // artist goes in with nothing monitored, and we pick, monitor and search one album ourselves.
+  async addArtist(found, { latest = false } = {}) {
     const d = await this.defaults();
     return this.api('POST', '/artist', {
       ...found,
       ...d,
       monitored: true,
       monitorNewItems: 'none',
-      addOptions: { monitor: 'none', searchForMissingAlbums: false },
+      addOptions: latest ? { monitor: 'latest', searchForMissingAlbums: true } : { monitor: 'none', searchForMissingAlbums: false },
     });
   }
 
