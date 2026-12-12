@@ -40,7 +40,14 @@ const lidarr = new Lidarr(cfg.lidarr);
 const librarian = new Librarian({ cfg: cfg.librarian, dataDir: cfg.dataDir, navidrome, similar, lidarr });
 const engine = new Engine({ cfg, store, subwave, navidrome, similar, picker, librarian });
 const health = new LibraryHealth({ sw: subwave, dataDir: cfg.dataDir });
-const ui = createUi({ cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health });
+const sendTestMail = () =>
+  sendMail(cfg.smtp, {
+    to: cfg.report.to.split(',').map((x) => x.trim()),
+    subject: 'Request Radio: test email',
+    text: 'This is a test from Request Radio’s Connections panel. Daily reports will arrive the same way.',
+    html: '<p>This is a test from Request Radio’s Connections panel. Daily reports will arrive the same way.</p>',
+  });
+const ui = createUi({ cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health, sendTestMail, lidarr });
 
 const expected = Buffer.from(cfg.hookToken);
 // Accept "Bearer <token>" or a bare "<token>" (the SUB/WAVE field is sent verbatim).

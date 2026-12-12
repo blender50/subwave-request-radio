@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { log, recentLog, subscribe } from './log.js';
 import { norm } from './navidrome.js';
+import { checkConnections } from './connections.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SESSION_DAYS = 30;
@@ -12,7 +13,7 @@ const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><re
 
 // The web UI: one HTML page at "/", and a JSON API under /ui/api/ behind a password login.
 export function createUi(ctx) {
-  const { cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health } = ctx;
+  const { cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health, sendTestMail } = ctx;
   const password = process.env.UI_PASSWORD || '';
   const sessions = new Map(); // token → expiry ms
   const failures = new Map(); // ip → [timestamps]
@@ -204,6 +205,17 @@ export function createUi(ctx) {
       }
 
       if (route === '/lidarr' && req.method === 'GET') return json(res, 200, quota()), true;
+
+      if (route === '/connections' && req.method === 'GET') return json(res, 200, await checkConnections(ctx)), true;
+      if (route === '/connections/test-email' && req.method === 'POST') {
+        if (!cfg.smtp.host || !cfg.report.to) return json(res, 400, { error: 'Set SMTP_HOST and REPORT_TO first' }), true;
+        try {
+          await sendTestMail();
+        } catch (e) {
+          throw Object.assign(new Error(`Email failed: ${e.message}`), { status: 502 });
+        }
+        return json(res, 200, { ok: true, to: cfg.report.to }), true;
+      }
 
       if (route === '/library-health' && req.method === 'GET') return json(res, 200, await upstream(() => health.check())), true;
       if (route === '/library-health/answer' && req.method === 'POST') {

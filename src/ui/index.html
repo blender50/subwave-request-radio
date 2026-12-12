@@ -54,6 +54,13 @@
   .onair { display: flex; align-items: center; gap: 8px; }
   .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--rule); }
   .dot.live { background: var(--red); box-shadow: 0 0 0 4px var(--red-soft); }
+  .dot.ok { background: var(--green); }
+  .dot.bad { background: var(--red); }
+  .conn td { vertical-align: top; }
+  .conn .state { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; }
+  .conn .state.ok { color: var(--green); }
+  .conn .state.bad { color: var(--red); }
+  .conn .state.off { color: var(--muted); font-weight: 400; }
   .badge { border: var(--border); padding: 2px 8px; }
   .badge.red { border-color: var(--red); color: var(--red); }
   .link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -330,6 +337,11 @@
 
     <!-- ===== SETTINGS ===== -->
     <section id="tab-settings" hidden>
+      <div class="panel" style="margin-bottom:28px">
+        <div class="panel-head"><h2>Connections</h2><span class="sub">What the sidecar talks to, and whether it answers. Addresses and logins live in .env</span>
+          <span class="right"><button class="btn" id="conn-refresh">Check again</button></span></div>
+        <div class="panel-body" id="conn-out"><div class="empty">Checking…</div></div>
+      </div>
       <div id="settings"></div>
       <div class="savebar">
         <span id="save-status" class="muted">Changes apply as soon as you save. No restart needed.</span>
@@ -454,7 +466,7 @@ function selectTab(name) {
   ['live', 'settings', 'tools'].forEach((n) => ($('#tab-' + n).hidden = n !== name));
   $('#crumb').textContent = name[0].toUpperCase() + name.slice(1);
   history.replaceState(null, '', '#' + name);
-  if (name === 'settings') loadSettings();
+  if (name === 'settings') { loadConnections(); loadSettings(); }
   if (name === 'tools') { loadHealth(); loadQuota(); loadReport(); }
 }
 $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
@@ -617,6 +629,45 @@ function connectFeed() {
 }
 let soon;
 const refreshSoon = () => { clearTimeout(soon); soon = setTimeout(refresh, 700); };
+
+// ---------- connections ----------
+async function loadConnections() {
+  const out = $('#conn-out');
+  const btn = $('#conn-refresh');
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  out.style.opacity = '.45';
+  try {
+    const { connections, checkedAt } = await api('/connections');
+    const state = (c) => (c.ok === null ? '<span class="state off"><span class="dot"></span>Not set up</span>'
+      : c.ok ? '<span class="state ok"><span class="dot ok"></span>OK</span>' : '<span class="state bad"><span class="dot bad"></span>Not answering</span>');
+    out.innerHTML = `<table class="conn"><thead><tr><th>Service</th><th>Address</th><th>Status</th><th>Detail</th></tr></thead><tbody>${connections.map((c) => `
+      <tr><td><b>${esc(c.name)}</b><div class="hint">${esc(c.role)}</div></td>
+        <td class="mono">${esc(c.address || '—')}</td>
+        <td>${state(c)}${c.ms != null && c.ok !== null ? `<div class="hint mono">${c.ms} ms</div>` : ''}</td>
+        <td>${esc(c.detail || '')}${c.testable ? `<div style="margin-top:8px"><button class="btn" id="conn-test-email" style="padding:4px 10px">Send test email</button></div>` : ''}</td></tr>`).join('')}
+      </tbody></table><p class="hint mono" style="margin-top:12px">Checked ${hhmmss(checkedAt)}</p>`;
+  } catch (err) {
+    out.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  } finally {
+    out.style.opacity = '';
+    btn.disabled = false;
+    btn.textContent = 'Check again';
+  }
+}
+$('#conn-refresh').addEventListener('click', loadConnections);
+$('#conn-out').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('#conn-test-email');
+  if (!b) return;
+  b.disabled = true;
+  b.textContent = 'Sending…';
+  try {
+    const r = await api('/connections/test-email', { method: 'POST' });
+    toast(`Test email sent to ${r.to}.`, true);
+  } catch (e) { toast(e.message); }
+  b.disabled = false;
+  b.textContent = 'Send test email';
+});
 
 // ---------- settings ----------
 let settingsCache = null;
