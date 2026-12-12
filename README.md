@@ -7,6 +7,8 @@ the station's normal rotation, and the DJ invites requests:
 
 It stays that way until the next request.
 
+![The Live tab during a Tragically Hip run: what the show is built around, steering, gauges, the queue and the activity feed](docs/img/live.png)
+
 It runs as a small sidecar container next to SUB/WAVE and talks to it over its API and webhooks; SUB/WAVE itself is unchanged. Tested against SUB/WAVE **v1.35.0** with Navidrome 0.65. This is an independent add-on, not part of SUB/WAVE, and provided as-is.
 
 ## The rule: WWARDJD
@@ -114,6 +116,10 @@ Open `http://<host>:7711/` (on Unraid, the **WebUI** link on the container in th
 - **Settings:** a **Connections** panel listing each service the sidecar uses (SUB/WAVE, Navidrome, Lidarr, email, the request-parsing model, Deezer, ListenBrainz, Last.fm) with its address, whether it's set up and whether it answers, plus **Send test email**. Below it, the tuning knobs, applied the moment you save, with no restart. They're saved to `data/settings.json` and override `.env`; "Use default" goes back to the `.env` value. Passwords, keys, tokens and URLs are only in `.env` and never appear in the page.
 - **Tools:** the similar-artist explorer, library gaps (and what Lidarr would add), the Lidarr limit with recent activity, and a daily report preview with **Send now**.
 
+![Settings: the Connections panel, then the tuning knobs](docs/img/settings.png)
+
+![Tools: the SUB/WAVE library panel, similar-artist explorer, and Lidarr adds with the rolling daily limit](docs/img/tools.png)
+
 Sessions last 30 days and are cleared on restart. Five wrong passwords lock an address out for 10 minutes. Changes need the session cookie (`SameSite=Strict`) and an `X-SRR` header, so another site can't make them.
 
 ## SUB/WAVE library holds
@@ -136,6 +142,8 @@ Every day at `REPORT_TIME` (container local time; skipped if nothing happened, u
 - **Most-missed related artists** across the day's requests.
 
 It sends through any SMTP server (STARTTLS on 587, TLS on 465). On Unraid you can reuse the server from Settings → Notification Settings → SMTP. Preview it in a browser with `GET /report` (`?format=text` for plain text), or send one now with `POST /report`.
+
+![The daily report: requests and their outcomes, and what was added to Lidarr](docs/img/report.png)
 
 ## Install
 
