@@ -18,6 +18,7 @@ import { Picker } from './picker.js';
 import { Engine } from './engine.js';
 import { Lidarr } from './lidarr.js';
 import { Librarian } from './librarian.js';
+import { Countries } from './countries.js';
 import { buildReport } from './report.js';
 import { LibraryHealth } from './library-health.js';
 import { sendMail } from './smtp.js';
@@ -43,10 +44,11 @@ const subwave = new Subwave(cfg.subwave, { dryRun: cfg.dryRun });
 const navidrome = new Navidrome(cfg.navidrome);
 const similar = new Similar({ lastfmKey: cfg.lastfm.key, listenbrainz: cfg.listenbrainz });
 similar.setHints((name) => navidrome.artistHints(name));
-const picker = new Picker({ subwave, navidrome, similar, shaping: cfg.shaping });
+const countries = new Countries({ navidrome, dataDir: cfg.dataDir, overrides: () => cfg.countryFixes });
+const picker = new Picker({ subwave, navidrome, similar, shaping: cfg.shaping, countries });
 const lidarr = new Lidarr(cfg.lidarr);
 const librarian = new Librarian({ cfg: cfg.librarian, dataDir: cfg.dataDir, navidrome, similar, lidarr });
-const engine = new Engine({ cfg, store, subwave, navidrome, similar, picker, librarian });
+const engine = new Engine({ cfg, store, subwave, navidrome, similar, picker, librarian, countries });
 const health = new LibraryHealth({ sw: subwave, dataDir: cfg.dataDir });
 const sendTestMail = () =>
   sendMail(cfg.smtp, {
@@ -169,6 +171,10 @@ setTimeout(() => librarian.retryAlbums().catch(() => {}), 60e3); // first check 
 const checkHealth = () => health.check().catch((e) => log.warn('library health check failed', { err: e.message }));
 setTimeout(checkHealth, 90e3);
 setInterval(checkHealth, 15 * 60e3);
+// Artist countries (for country requests): MusicBrainz, one lookup a second; then daily for new artists.
+const updateCountries = () => countries.refresh().catch((e) => log.warn('artist countries update failed', { err: e.message }));
+setTimeout(updateCountries, 45e3);
+setInterval(updateCountries, 24 * 3600e3);
 
 // ---------- daily report ----------
 async function mailReport(r) {

@@ -29,6 +29,8 @@ export function loadConfig() {
     show: str('SHOW_MATCH', 'Request Radio'),
     // Who to credit for runs started from the web UI (empty = no credit).
     operatorName: str('OPERATOR_NAME', ''),
+    // Manual artist countries for country requests ("Artist=CA; Other Artist=GB"); win over MusicBrainz.
+    countryFixes: str('COUNTRY_FIXES', ''),
 
     navidrome: {
       url: req('NAVIDROME_URL').replace(/\/$/, ''),

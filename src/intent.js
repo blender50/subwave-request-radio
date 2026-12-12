@@ -1,11 +1,13 @@
 import { fetchJson } from './http.js';
 import { log } from './log.js';
+import { countryWord, countryAdjective } from './countries.js';
 
 // Turn a free-text request into an intent.
 //   { kind: 'steer', adjust }                         "even more", "mix it up", "more like this"
 //   { kind: 'artist', artist, adjust? }               "just Foster the People", "more Bowie"
 //   { kind: 'song', title, artist? }                  "Houdini by Foster the People"
 //   { kind: 'name', name, adjust? }                   "play Foster the People" — artist or song, resolved against the library
+//   { kind: 'country', country, countryName, style? } "some Canadian music", "Aussie rock" — artists from a country
 //   { kind: 'unknown' }
 // adjust ∈ just | more | less | like-this | closer | looser
 
@@ -53,6 +55,10 @@ export function parseRules(raw) {
   if (/^(stick |stay |keep it )?(closer|tighter)( to (that|this|the) (sound|vibe))?$/.test(t)) return { kind: 'steer', adjust: 'closer' };
   if (/^(loosen( it)? up|looser|go wider|branch out|wider)$/.test(t)) return { kind: 'steer', adjust: 'looser' };
 
+  // Artists from a country ("Canadian radio", "music from Canada", "Aussie rock").
+  const c = parseCountry(t);
+  if (c) return c;
+
   // Artist with a weighting.
   let m = t.match(/^(just|only|all|nothing but|wall to wall|non ?stop)\s+(.+)$/);
   if (m && !PRONOUN.test(m[2])) return { kind: 'artist', artist: original(raw, m[2]), adjust: 'just' };
@@ -75,11 +81,35 @@ export function parseRules(raw) {
   return { kind: 'unknown' };
 }
 
+// Styles a listener might put after a country word. Anything else after it isn't a country request
+// ("Canadian Football" is not a style).
+const STYLE = /^(rock|pop|folk|country|indie|punk|metal|hip hop|rap|jazz|blues|soul|r ?n ?b|r and b|electronic|dance|alternative|alt rock|new wave|synth ?pop|singer songwriter|reggae|hard rock|classic rock|indie rock|indie pop|folk rock|roots)$/;
+const NOUN = /\s+(music|artists?|bands?|acts?|songs?|stuff|tunes|tracks|radio|content|hits|ones?)$/;
+
+export function parseCountry(t) {
+  let s = t.replace(/^(just|only|all|more|nothing but|something|anything)\s+/, '').replace(/^(from|out of)\s+/, '');
+  s = s.replace(/^(music|artists?|bands?|songs?|stuff|tunes|tracks)\s+(from|out of)\s+/, '');
+  s = s.replace(NOUN, '');
+  const words = s.split(' ');
+  for (let n = Math.min(3, words.length); n >= 1; n--) {
+    const hit = countryWord(words.slice(0, n).join(' '));
+    if (!hit) continue;
+    const rest = words.slice(n).join(' ').replace(NOUN, '').trim();
+    // word: what the listener said, so a band named after a country (America, Japan) can win.
+    const word = words.slice(0, n).join(' ');
+    if (!rest) return { kind: 'country', ...hit, word };
+    if (STYLE.test(rest)) return { kind: 'country', ...hit, style: rest };
+    return null;
+  }
+  return null;
+}
+
 const SYSTEM = `You classify a radio listener's song request. Reply with ONE JSON object only, no prose.
-Schema: {"kind":"artist"|"song"|"steer"|"unknown","artist":string|null,"title":string|null,"adjust":"just"|"more"|"less"|"like-this"|"closer"|"looser"|null}
+Schema: {"kind":"artist"|"song"|"steer"|"country"|"unknown","artist":string|null,"title":string|null,"adjust":"just"|"more"|"less"|"like-this"|"closer"|"looser"|null,"country":string|null,"style":string|null}
 - "song": a specific track (title, optionally artist).
 - "artist": an artist/band. adjust "just" if they want only that artist, "more"/"less" to change how much.
 - "steer": no new artist or song, just changing the current run ("more", "mix it up", "more like this", "stick closer to that sound", "go wider").
+- "country": music by artists from one country ("some Canadian tunes", "play me something Australian"). country is the ISO 3166-1 alpha-2 code (CA, US, GB...); style is a genre word if they gave one ("Canadian rock" gives "rock"), else null.
 - "unknown": a mood/genre request or anything else.
 Context: the station is currently playing CONTEXT.`;
 
@@ -100,7 +130,12 @@ export async function parseLlm(raw, llmCfg, context) {
     });
     const text = j.choices?.[0]?.message?.content || '';
     const o = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    if (!['artist', 'song', 'steer', 'unknown'].includes(o.kind)) return { kind: 'unknown' };
+    if (!['artist', 'song', 'steer', 'country', 'unknown'].includes(o.kind)) return { kind: 'unknown' };
+    if (o.kind === 'country') {
+      const code = String(o.country || '').toUpperCase();
+      if (!/^[A-Z]{2}$/.test(code)) return { kind: 'unknown' };
+      return { kind: 'country', country: code, countryName: countryAdjective(code), ...(o.style ? { style: String(o.style).toLowerCase() } : {}) };
+    }
     const out = { kind: o.kind };
     if (o.artist) out.artist = o.artist;
     if (o.title) out.title = o.title;

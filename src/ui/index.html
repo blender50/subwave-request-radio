@@ -265,7 +265,7 @@
           <h1 class="hero-title" id="hero-title">—</h1>
           <div class="hero-meta" id="hero-meta"></div>
           <form class="seed-form" id="seed-form">
-            <input type="text" id="seed-input" placeholder="An artist, or “Song by Artist”" aria-label="Artist or song to build the show around">
+            <input type="text" id="seed-input" placeholder="An artist, “Song by Artist”, or “Canadian music”" aria-label="Artist or song to build the show around">
             <button class="btn primary" type="submit">Start run</button>
           </form>
           <div class="hint" style="margin-top:8px">Starts a new run as if a listener had asked, without going through the booth. The DJ announces it.</div>
@@ -598,7 +598,7 @@ function describe(e) {
     case 'queued': return `Queued <b>${esc(e.artist)}</b> – ${esc(e.title)} <span class="why">(${esc(e.source)})</span>`;
     case 'request': if (e.origin === 'ui') return `<b>${esc(e.who || 'Studio')}</b> started a run here: “${esc(e.text)}”`;
       return `<b>${esc(e.who || 'Someone')}</b> asked: “${esc(e.text)}” <span class="why">→ ${esc(e.intent?.kind)}${e.intent?.adjust ? '/' + esc(e.intent.adjust) : ''}</span>`;
-    case 'seed': return `Now <b>${esc(e.seed?.mode === 'song' ? `“${e.seed.title}” by ${e.seed.artist}` : e.seed?.artist)} radio</b>${e.share ? ` <span class="why">(${Math.round(e.share * 100)}% share)</span>` : ''}`;
+    case 'seed': return `Now <b>${esc(e.seed?.mode === 'song' ? `“${e.seed.title}” by ${e.seed.artist}` : e.seed?.mode === 'country' ? `${e.seed.countryName}${e.seed.style ? ' ' + e.seed.style : ''}` : e.seed?.artist)} radio</b>${e.share ? ` <span class="why">(${Math.round(e.share * 100)}% share)</span>` : ''}`;
     case 'made room for a request': return `Made room for ${esc(e.for)}: removed ${esc(e.removed)}`;
     case 'could not move request ahead of our pick': return `Couldn’t move the request ahead of ${esc(e.pick)} <span class="why">(${esc(e.reason)})</span>`;
     case 'lidarr': return `Lidarr: <b>${esc(e.artist)}</b> → ${esc(e.result)}${e.album ? `: “${esc(e.album)}”` : ''}${e.retry ? ' <span class="why">(retry)</span>' : ''}`;
@@ -607,6 +607,7 @@ function describe(e) {
     case 'removed our pick': return `Removed ${esc(e.track)} <span class="why">(${esc(e.why)})</span>`;
     case 'dj says': return `DJ: “${esc(e.text)}”`;
     case 'asking for requests': return `Asked for requests <span class="why">(${esc(e.quietTracks)} quiet tracks)</span>`;
+    case 'artist countries updated': return `Artist countries updated <span class="why">(${esc(e.known)} of ${esc(e.artists)} known; looked up ${esc(e.looked)})</span>`;
     case 'settings changed': return `Settings changed <span class="why">${esc((e.keys || []).join(', '))}</span>`;
     default: return esc(e.msg) + (e.err ? ` <span class="why">${esc(e.err)}</span>` : '');
   }

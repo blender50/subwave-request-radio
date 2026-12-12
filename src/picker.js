@@ -4,8 +4,9 @@ import { libraryGenresFor } from './similar.js';
 
 // Chooses the next track for the current seed. WWARDJD: shape the run, don't loop, don't jar.
 export class Picker {
-  constructor({ subwave, navidrome, similar, shaping }) {
+  constructor({ subwave, navidrome, similar, shaping, countries = null }) {
     this.sw = subwave;
+    this.countries = countries;
     this.nd = navidrome;
     this.sim = similar;
     this.shaping = shaping;
@@ -25,7 +26,59 @@ export class Picker {
   async next(st) {
     const seed = st.seed;
     if (!seed) return null;
+    if (seed.mode === 'country') return this.nextCountry(st);
     return seed.mode === 'artist' ? this.nextArtist(st) : this.nextSong(st);
+  }
+
+  // Country radio: artists from one country, picked to flow. First choice is a sound-alike (CLAP) of
+  // the last track queued or on air; failing that, a track sharing its genres; artists rotate.
+  async nextCountry(st) {
+    const seed = st.seed;
+    const pool = await this.memo(`country:${seed.country}:${seed.style || ''}`, () => this.countryPool(seed));
+    if (!pool.length) return null;
+    const byId = new Map(pool.map((t) => [t.id, t]));
+    const ref = st.queuedByUs.at(-1)?.id || st.lastPlayId || null;
+    if (ref) {
+      const r = await this.sw.similarTracks(ref, 100).catch(() => ({ results: [] }));
+      const near = (r.results || []).map((x) => byId.get(x.id)).filter((t) => t && this.eligible(st, t));
+      if (near.length) return { track: near[Math.floor(Math.random() * Math.min(near.length, 3))], source: 'country:sound' };
+    }
+    const refSong = ref ? await this.nd.getSong(ref).catch(() => null) : null;
+    const refGenres = new Set((refSong?.genres || []).map(norm));
+    for (const relaxed of [false, true]) {
+      const ok = pool.filter((t) => (relaxed ? !st.playedIds.includes(t.id) : this.eligible(st, t)));
+      if (!ok.length) continue;
+      const scored = shuffle(ok).map((t) => ({ t, s: (t.genres || []).filter((g) => refGenres.has(norm(g))).length }));
+      scored.sort((a, b) => b.s - a.s);
+      const top = scored.filter((x) => x.s === scored[0].s);
+      return { track: top[0].t, source: (relaxed ? 'country-relaxed:' : 'country:') + (scored[0].s ? 'genre' : 'any') };
+    }
+    return null;
+  }
+
+  // Every library track by an artist from the seed's country (narrowed to the asked-for style when
+  // that leaves enough to work with).
+  async countryPool(seed) {
+    const artists = this.countries?.artistsIn(seed.country) || [];
+    const out = new Map();
+    for (const a of artists) {
+      let songs = await this.nd.artistSongs(a.id).catch(() => null);
+      if (!songs) {
+        // Navidrome ids change after a full scan: find the artist again by name.
+        const f = await this.nd.findArtist(a.name).catch(() => null);
+        songs = f && norm(f.name) === norm(a.name) ? await this.nd.artistSongs(f.id).catch(() => []) : [];
+      }
+      // Albums can carry guests from elsewhere: keep tracks by this artist (or another from the country).
+      for (const t of songs) if (norm(t.artist) === norm(a.name) || this.countries.countryOf(t.artist) === seed.country) out.set(t.id, t);
+    }
+    let pool = [...out.values()];
+    if (seed.style) {
+      const want = norm(seed.style);
+      const styled = pool.filter((t) => (t.genres || []).some((g) => norm(g).includes(want)));
+      log.info('country pool', { country: seed.country, style: seed.style, artists: artists.length, tracks: pool.length, inStyle: styled.length });
+      if (styled.length >= 5) pool = styled;
+    } else log.info('country pool', { country: seed.country, artists: artists.length, tracks: pool.length });
+    return pool;
   }
 
   eligible(st, t, { allowSeedArtist = true } = {}) {

@@ -34,6 +34,12 @@ export class Navidrome {
     return closest([...seen.values()], want, (a) => a.name);
   }
 
+  // Every artist in the library, track artists included ({ id, name, musicBrainzId }).
+  async allArtists() {
+    const r = await this.call('search3', { query: '', artistCount: 10000, albumCount: 0, songCount: 0 });
+    return r.searchResult3?.artist || [];
+  }
+
   async findSong(title, artist) {
     const r = await this.call('search3', { query: `${title}`, songCount: 20, artistCount: 0, albumCount: 0 });
     const songs = r.searchResult3?.song || [];

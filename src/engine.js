@@ -7,7 +7,7 @@ import { log } from './log.js';
 const MAX_PLAYED = 500;
 
 export class Engine {
-  constructor({ cfg, store, subwave, navidrome, similar, picker, librarian = null }) {
+  constructor({ cfg, store, subwave, navidrome, similar, picker, librarian = null, countries = null }) {
     this.cfg = cfg;
     this.store = store;
     this.sw = subwave;
@@ -15,6 +15,7 @@ export class Engine {
     this.sim = similar;
     this.picker = picker;
     this.librarian = librarian;
+    this.countries = countries;
     this.chain = Promise.resolve(); // serialise all work: webhooks and polls never race
   }
 
@@ -136,7 +137,11 @@ export class Engine {
       pending.state = 'booth'; // mood/genre asks: let the booth handle it, seed unchanged
     } else {
       const hit = await this.resolve(intent);
-      if (hit) {
+      if (!hit && intent.kind === 'country') {
+        // Nothing from there in the library (or the country map isn't built yet): say so, keep the run.
+        pending.state = 'booth';
+        this.announce(`I looked, but there's nothing ${intent.countryName} in the stacks yet. Send me an artist instead and I'll build around it.`);
+      } else if (hit) {
         pending.state = 'hit';
         // A run started from the web UI changes direction now, as a DJ would: our picks from the old
         // run that haven't started make way, so the new run's first track plays after the current
@@ -148,7 +153,7 @@ export class Engine {
         // so our first pick isn't the same artist (or the same song) back to back.
         if (!e.simulated) {
           if (hit.mode === 'artist') this.st.picks = { total: 1, seed: 1 };
-          else this.st.seed.alreadyQueued = true;
+          else if (hit.mode === 'song') this.st.seed.alreadyQueued = true;
         }
       } else {
         pending.state = 'miss-waiting'; // give the booth REQUEST_MATCH_TIMEOUT_S to find a stand-in
@@ -162,6 +167,16 @@ export class Engine {
 
   // Library lookup for what the listener asked for.
   async resolve(intent) {
+    if (intent.kind === 'country') {
+      // A band named after a country (America, Japan) is what they meant if it's in the library.
+      if (intent.word && !intent.style) {
+        const a = await this.nd.findArtist(intent.word).catch(() => null);
+        if (a && norm(a.name) === norm(intent.word)) return { mode: 'artist', artist: a.name, artistId: a.id };
+      }
+      const artists = this.countries?.artistsIn(intent.country) || [];
+      if (!artists.length) return null;
+      return { mode: 'country', country: intent.country, countryName: intent.countryName, style: intent.style || null, artist: null };
+    }
     if (intent.kind === 'artist' || (intent.kind === 'name' && intent.adjust)) {
       const a = await this.nd.findArtist(intent.artist || intent.name);
       if (a) return { mode: 'artist', artist: a.name, artistId: a.id };
@@ -192,9 +207,9 @@ export class Engine {
     log.info('seed', { seed: this.st.seed, share: this.st.share });
     // Off the critical path: note (and maybe fetch) close relatives the library is missing.
     // For a missing artist, look for gaps around *that* artist, not the stand-in.
-    if (this.librarian && !test) this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null }).catch(() => {});
+    if (this.librarian && !test && seed.mode !== 'country') this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null }).catch(() => {});
     if (!announce) return;
-    const name = seed.mode === 'artist' ? seed.artist : `"${seed.title}" by ${seed.artist}`;
+    const name = seed.mode === 'artist' ? seed.artist : seed.mode === 'country' ? `${seed.countryName}${seed.style ? ` ${seed.style}` : ''} music` : `"${seed.title}" by ${seed.artist}`;
     // A run started from the web UI is a studio pick: credit it as one, never as a listener's request.
     const credit = who && !studio ? ` Thanks for the request, ${who}.` : '';
     const lead = who && studio ? `${who} in the studio picked ${name}. ` : '';
@@ -216,6 +231,7 @@ export class Engine {
       who: studio ? null : who, // a studio pick has no booth track to match by requester
       mode: seed.mode,
       artist: seed.artist,
+      country: seed.country || null,
       trackId: seed.trackId || null,
       waited: 0,
     };
@@ -228,7 +244,9 @@ export class Engine {
     const isIt =
       (e.source === 'request' && h.who && sameRequester(e.requestedBy, h.who)) ||
       (h.mode === 'artist' && norm(e.artist) === norm(h.artist)) ||
-      (h.mode === 'song' && e.sourceTrackId && e.sourceTrackId === h.trackId);
+      (h.mode === 'song' && e.sourceTrackId && e.sourceTrackId === h.trackId) ||
+      // Country runs: our first pick airing (or anything from that country the booth played).
+      (h.mode === 'country' && ((e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId)) || this.countries?.countryOf(e.artist) === h.country));
     if (isIt) {
       const viaPlaceholder = h.placeholder && norm(e.artist) === norm(h.placeholder.from);
       this.announce(viaPlaceholder ? h.placeholder.text : h.text);
@@ -254,6 +272,11 @@ export class Engine {
     if (adjust === 'like-this') {
       // Reseed from whatever is on air now; handled in tick once we know the current track.
       st.reseedFromCurrent = who || true;
+      return;
+    }
+    if (st.seed.mode === 'country') {
+      // A country run has no single artist to weight; only "more like this" (handled above) applies.
+      log.info('steer ignored for a country run', { adjust });
       return;
     }
     if (st.seed.mode === 'artist') {
@@ -595,6 +618,7 @@ export class Engine {
   label() {
     const s = this.st.seed;
     if (!s) return 'requests-open';
+    if (s.mode === 'country') return `${s.countryName}${s.style ? ` ${s.style}` : ''} radio`;
     return s.mode === 'artist' ? `${s.artist} radio` : `"${s.title}" radio`;
   }
 
@@ -604,7 +628,7 @@ export class Engine {
       showActive: st.showActive,
       mode: st.seed ? st.seed.mode : 'open',
       label: st.showActive ? this.label() : null,
-      seed: st.seed && { artist: st.seed.artist, title: st.seed.title || null, requestedBy: st.seed.requestedBy || null },
+      seed: st.seed && { artist: st.seed.artist || null, title: st.seed.title || null, country: st.seed.country || null, requestedBy: st.seed.requestedBy || null },
       artistShare: st.share,
       songCloseness: st.topN,
       tracksSinceSeed: st.sinceSeed,

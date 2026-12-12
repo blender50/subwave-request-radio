@@ -4,6 +4,7 @@ A **Request Radio** show for [SUB/WAVE](https://github.com/perminder-klair/subwa
 the station's normal rotation, and the DJ invites requests:
 - **Request an artist** and the show becomes **&lt;artist&gt; radio**: that artist plus similar artists.
 - **Request a song** and it becomes radio built around **that song's sound**, from any artist.
+- **Ask for a country** ("some Canadian music", "Aussie rock") and it becomes **Canadian radio**: artists from that country, picked to flow.
 
 It stays that way until the next request.
 
@@ -33,6 +34,8 @@ It runs as a small sidecar container next to SUB/WAVE and talks to it over its A
 | `Houdini by Foster the People` | Plays Houdini, then sound-alikes from any artist |
 | `stick closer to that sound` / `loosen it up` | Song radio: narrows or widens the pool of sound-alikes |
 | `more like this` | Reseeds from whatever is on air |
+| `some Canadian music` / `music from Australia` / `CanCon` | Canadian (Australian, …) radio: library artists from that country |
+| `Canadian rock` / `British synth pop` | The same, kept to that style when the library has at least five tracks in it |
 
 Requests are parsed by plain rules first. If you set `INTENT_LLM_URL` (any OpenAI-compatible endpoint, such as Ollama), requests the rules can't handle go to `INTENT_MODEL`. Point it at the model your DJ already uses and Ollama never has to swap models. Without it, the rules alone are used.
 
@@ -78,6 +81,10 @@ The sidecar fills both slots (`QUEUE_AHEAD=2`) as soon as they open, so the stat
   - A non-peer must reach `SIMILAR_MIN_GENRE`. Navidrome's list includes unrelated library tracks when it doesn't know an artist's neighbours, and sound-alikes cross genres freely, so neither is trusted alone.
   - **Untagged artists:** if the requested artist's files carry no genre tags, the profile is borrowed from Deezer (the artist's album genres, or its closest relatives'), mapped onto your library's genre names. Those picks show as `genre(deezer)`.
   - **Nothing qualifies:** the run plays `MAX_SEED_ONLY` (1) more track by the requested artist, then hands back to the station. The DJ says so over that last track ("one of a kind, nobody in the stacks sounds quite like that…").
+- **Country radio:** library artists from the requested country. Each pick is a CLAP sound-alike of the track before it, by an artist from that country if there is one; otherwise a track sharing its genres. Artists rotate.
+  - **Where artists are from** comes from MusicBrainz: the country on the artist's MusicBrainz id (Navidrome supplies it), or its region ("CA-ON" → Canada). Artists without an id are found by exact-name search, used only when every exact match agrees on the country. Built in the background at about one lookup a second after start-up, kept in `data/countries.json`, and checked daily for new artists.
+  - **Fix an artist by hand** in Settings → Show (or `COUNTRY_FIXES`): `Sarah Harmer=CA; Air=FR`. A fix wins over MusicBrainz.
+  - A band named after a country (America, Japan) wins over the country if it's in the library.
 - **Song radio:** the requested song, then CLAP sound-alikes **re-ranked** by genre overlap and artist similarity. Sound alone would happily follow Morcheeba with Stone Temple Pilots.
 
 ### Talking
@@ -233,6 +240,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/
 - **A request can't jump a track Liquidsoap has already taken** (usually only in the last seconds of a song). Our own not-yet-playing picks are removed to make room; the station's own picks are left alone.
 - **SUB/WAVE rate-limits requests per listener** ("slow down — try again shortly"). A rate-limited request never reaches the sidecar.
 - **Show settings like Clean show and excluded album kinds** apply to the station's own picks, not to tracks queued through `/dj/queue-track`.
+- **Country radio counts the UK as one country.** "Scottish" or "Welsh" gives British radio: MusicBrainz often records a city rather than the nation, so the sidecar can't reliably tell England from Scotland.
 - **Last.fm `artist.getSimilar` / `track.getSimilar` need a Pro subscription,** so Deezer is used instead. If `LASTFM_API_KEY` is set, Last.fm is tried first, and switched off on the Pro error.
 
 ## Compatibility
