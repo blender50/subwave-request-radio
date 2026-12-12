@@ -1,4 +1,12 @@
 import { createServer } from 'node:http';
+import net from 'node:net';
+import dns from 'node:dns';
+
+// Node tries IPv6 and IPv4 in turn, giving each connection attempt only 250 ms. A far-away host
+// (ListenBrainz is in Germany) can miss that on IPv4, and on a host without IPv6 routing the whole
+// connect then fails as ETIMEDOUT. Prefer IPv4 and give each attempt longer.
+dns.setDefaultResultOrder('ipv4first');
+net.setDefaultAutoSelectFamilyAttemptTimeout(2500);
 import { timingSafeEqual } from 'node:crypto';
 import { loadConfig } from './config.js';
 import { log, setLevel } from './log.js';

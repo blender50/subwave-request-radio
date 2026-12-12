@@ -183,7 +183,7 @@ class ListenBrainz {
   async similarArtists(mbid, limit = 30) {
     const hit = this.cache.get(mbid);
     if (hit && Date.now() - hit.at < 24 * 3600e3) return hit.list.slice(0, limit);
-    const rows = await fetchJson(`https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=${encodeURIComponent(mbid)}&algorithm=${LB_ALGORITHM}`, { timeoutS: 20 });
+    const rows = await fetchJson(`https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=${encodeURIComponent(mbid)}&algorithm=${LB_ALGORITHM}`, { timeoutS: 25 });
     const arr = (Array.isArray(rows) ? rows : []).filter((r) => r?.name && r.artist_mbid !== mbid);
     const top = Math.max(...arr.map((r) => Number(r.score) || 0), 1);
     const list = arr.map((r) => ({ name: r.name, mbid: r.artist_mbid, match: (Number(r.score) || 0) / top }));

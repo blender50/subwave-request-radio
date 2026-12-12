@@ -124,7 +124,7 @@ export async function checkConnections({ cfg, subwave, navidrome, lidarr }) {
         // Radiohead's MBID: any well-known artist will do.
         const j = await fetchJson(
           'https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=a74b1b7f-71a5-4011-9441-d0b5e4122711&algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30',
-          { timeoutS: 10 },
+          { timeoutS: 25 }, // it computes the answer: often several seconds
         );
         if (!Array.isArray(j)) throw new Error('unexpected answer');
         return 'answering';
