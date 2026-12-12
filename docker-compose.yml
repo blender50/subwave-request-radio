@@ -16,6 +16,8 @@ services:
     labels:
       # Unraid: adds a WebUI link on the container in the Docker tab (ignored elsewhere)
       net.unraid.docker.webui: "http://[IP]:[PORT:7711]/"
+      # Unraid: the container's icon in the Docker tab and Compose Manager (ignored elsewhere)
+      net.unraid.docker.icon: "https://raw.githubusercontent.com/blender50/subwave-request-radio/main/docs/icon.png"
     ports:
       - "${HOST_PORT:-7711}:7711"
     volumes:

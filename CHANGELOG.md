@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- **App icon** (`docs/icon.png`, `docs/icon.svg`), shown for the container on Unraid's Docker page through the `net.unraid.docker.icon` label.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
