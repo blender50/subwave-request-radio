@@ -41,7 +41,7 @@ test('same-named Deezer artists: MusicBrainz link wins when present', async () =
   const s = new Similar();
   s.setHints(async () => ({ mbid: 'abc', titles: new Set() }));
   assert.equal(await s.deezer.artistId('Loony'), 335075);
-  assert.ok(calls.some((c) => c.startsWith('musicbrainz.org')));
+  assert.ok(calls.some((c) => c.split('/')[0] === 'musicbrainz.org'), 'asked MusicBrainz');
   assert.ok(!calls.some((c) => c.includes('/top')), 'no title comparison needed');
 });
 

@@ -7,6 +7,10 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 ### Changed
 - **README:** the Development section notes that every change adds a `CHANGELOG.md` entry under Unreleased.
 
+### Security
+- **Web UI login compares passwords with scrypt** (a salted, deliberately slow hash) instead of SHA-256. This was flagged by GitHub code scanning (CodeQL). The password was never stored hashed; the hash only made the comparison constant-time, but scrypt also makes guesses expensive.
+- **A test's URL check now compares the host exactly** instead of a prefix (CodeQL "incomplete URL substring sanitization", test code only).
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

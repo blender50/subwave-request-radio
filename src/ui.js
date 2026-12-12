@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, timingSafeEqual, scryptSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { log, recentLog, subscribe } from './log.js';
@@ -18,8 +18,12 @@ export function createUi(ctx) {
   const sessions = new Map(); // token → expiry ms
   const failures = new Map(); // ip → [timestamps]
 
-  const sha = (s) => createHash('sha256').update(s).digest();
-  const passwordOk = (given) => password && timingSafeEqual(sha(String(given || '')), sha(password));
+  // Compare passwords as scrypt digests: equal length for timingSafeEqual, and slow to brute-force.
+  // The configured password is derived once at start-up with a random salt.
+  const salt = randomBytes(16);
+  const derive = (s) => scryptSync(String(s), salt, 32);
+  const expected = password ? derive(password) : null;
+  const passwordOk = (given) => Boolean(expected) && timingSafeEqual(derive(given || ''), expected);
 
   function sessionOf(req) {
     const m = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{64})`));
