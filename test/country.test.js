@@ -107,7 +107,7 @@ const CA = [
 ];
 const OTHER = [song('ac1', 'Alice in Chains', 'AIC 1'), song('am1', 'America', 'A Horse with No Name', ['Folk Rock'])];
 
-function setup({ caArtists = ['Blue Rodeo', 'The Tragically Hip', 'Sarah Harmer'] } = {}) {
+function setup({ caArtists = ['Blue Rodeo', 'The Tragically Hip', 'Sarah Harmer'], queueAhead = 1, sounds = null } = {}) {
   const said = [];
   const queued = [];
   const upcoming = [];
@@ -119,7 +119,7 @@ function setup({ caArtists = ['Blue Rodeo', 'The Tragically Hip', 'Sarah Harmer'
     removeQueued: async () => ({ removed: false }),
     say: async (text) => said.push(text),
     // Sound-alikes of anything: an American track first, then Canadian ones.
-    similarTracks: async () => ({ results: [{ id: 'ac1', similarity: 0.99 }, { id: 'th2', similarity: 0.97 }, { id: 'sh2', similarity: 0.96 }, { id: 'br1', similarity: 0.95 }] }),
+    similarTracks: async () => ({ results: sounds || [{ id: 'ac1', similarity: 0.99 }, { id: 'th2', similarity: 0.97 }, { id: 'sh2', similarity: 0.96 }, { id: 'br1', similarity: 0.95 }] }),
   };
   const navidrome = {
     findArtist: async (n) => {
@@ -142,7 +142,7 @@ function setup({ caArtists = ['Blue Rodeo', 'The Tragically Hip', 'Sarah Harmer'
   const cfg = {
     show: 'Request Radio',
     llm: { url: '' },
-    timing: { requestMatchTimeoutS: -1, statePollS: 10, queueAhead: 1, jitLeadS: 150, stationDeadlineS: 120 },
+    timing: { requestMatchTimeoutS: -1, statePollS: 10, queueAhead, jitLeadS: 150, stationDeadlineS: 120 },
     shaping: { defaultShare: 0.3, shareSteps: [0.15, 0.3, 0.5, 0.7, 1], songTopN: 8, songTopNSteps: [3, 5, 8], artistGap: 2, promptEvery: 0 },
   };
   const store = new Store(tmp());
@@ -193,4 +193,19 @@ test('a band named after a country wins when it is in the library', async () => 
   await engine.chain;
   assert.equal(store.state.seed.mode, 'artist');
   assert.equal(store.state.seed.artist, 'America');
+});
+
+test('two slots filled at once: the second pick is not the same artist as the first (Blue Rodeo twice)', async () => {
+  // Sound-alikes all point at Blue Rodeo first, as they did on air.
+  const sounds = ['br1', 'br2', 'br3', 'th1', 'sh1'].map((id, i) => ({ id, similarity: 0.99 - i * 0.01 }));
+  const { engine, queued, airNext } = setup({ queueAhead: 2, sounds });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'pat', text: 'Canadian music' });
+  await engine.chain;
+  for (let i = 0; i < 5; i++) {
+    await airNext();
+    await engine.chain;
+  }
+  const artists = queued.map((t) => t.artist);
+  assert.ok(artists.length >= 6, artists.join(', '));
+  for (let i = 1; i < artists.length; i++) assert.notEqual(artists[i], artists[i - 1], artists.join(', '));
 });

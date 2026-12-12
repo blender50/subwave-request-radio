@@ -85,8 +85,10 @@ export class Picker {
     if (!t?.id || st.playedIds.includes(t.id)) return false;
     const a = norm(t.artist);
     if (!allowSeedArtist && st.seed && a === norm(st.seed.artist)) return false;
-    // Keep non-seed artists from bunching up.
-    const gap = st.recentArtists.slice(0, this.shaping.artistGap).map(norm);
+    // Keep non-seed artists from bunching up. Our picks still waiting in the queue count as the most
+    // recent plays: with two slots filled at once, the second pick is chosen before the first airs.
+    const waiting = (st.queuedByUs || []).map((q) => q.artist).reverse();
+    const gap = [...waiting, ...st.recentArtists].slice(0, this.shaping.artistGap).map(norm);
     if (gap.includes(a) && a !== norm(st.seed?.artist)) return false;
     return true;
   }
