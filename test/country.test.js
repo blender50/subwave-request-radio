@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Countries, countryFrom } from '../src/countries.js';
@@ -118,8 +118,8 @@ function setup({ caArtists = ['Blue Rodeo', 'The Tragically Hip', 'Sarah Harmer'
     queueTrack: async (t) => (queued.push(t), upcoming.push({ subsonic_id: t.id, title: t.title, artist: t.artist }), { ok: true }),
     removeQueued: async () => ({ removed: false }),
     say: async (text) => said.push(text),
-    // Sound-alikes of anything: one Canadian, one not.
-    similarTracks: async () => ({ results: [{ id: 'ac1', similarity: 0.99 }, { id: 'th2', similarity: 0.97 }] }),
+    // Sound-alikes of anything: an American track first, then Canadian ones.
+    similarTracks: async () => ({ results: [{ id: 'ac1', similarity: 0.99 }, { id: 'th2', similarity: 0.97 }, { id: 'sh2', similarity: 0.96 }, { id: 'br1', similarity: 0.95 }] }),
   };
   const navidrome = {
     findArtist: async (n) => {
@@ -170,7 +170,11 @@ test('country request: Canadian radio, every pick Canadian, artists rotate, the 
   assert.ok(artists.every((a) => ['Blue Rodeo', 'The Tragically Hip', 'Sarah Harmer'].includes(a)), artists.join(', '));
   for (let i = 1; i < artists.length; i++) assert.notEqual(artists[i], artists[i - 1], 'no artist twice in a row');
   assert.ok(said.some((s) => /We're on Canadian radio now\. Thanks for the request, pat\./.test(s)), said.join(' | '));
-  assert.match(queued[0].id, /^th/, 'the Canadian sound-alike comes first');
+  // The first pick has nothing before it to sound like; after that, Canadian sound-alikes are
+  // chosen, and the American one (ac1) never is.
+  const sources = readFileSync(store.events, 'utf8').trim().split('\n').map(JSON.parse).filter((e) => e.kind === 'queued');
+  assert.ok(sources.some((e) => e.source === 'country:sound'), sources.map((e) => `${e.track.id}:${e.source}`).join(', '));
+  assert.ok(!queued.some((t) => t.id === 'ac1'));
 });
 
 test('country with nothing in the library: the DJ says so and nothing changes', async () => {

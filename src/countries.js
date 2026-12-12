@@ -5,8 +5,8 @@ import { norm } from './navidrome.js';
 import { log } from './log.js';
 
 // Where each library artist is from, by MusicBrainz. Built in the background (MusicBrainz allows
-// about one request a second), kept in data/countries.json, and refreshed slowly: a band's country
-// doesn't change. Artists Navidrome has no MusicBrainz id for are found by an exact-name search,
+// about one request a second), kept in data/countries.json; new artists are looked up every 3 hours,
+// known ones re-checked after 90 days (a band's country doesn't change). Artists Navidrome has no MusicBrainz id for are found by an exact-name search,
 // accepted only when every exact match agrees on the country. Manual fixes win over both.
 
 const UA = { 'user-agent': 'subwave-request-radio/1.0 (https://github.com/blender50/subwave-request-radio)', accept: 'application/json' };

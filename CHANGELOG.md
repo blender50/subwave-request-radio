@@ -6,7 +6,7 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ### Added
 - **Country requests.** "Some Canadian music", "music from Australia", "CanCon" or "Aussie rock" turns the show into Canadian (Australian, …) radio: library artists from that country, each pick a sound-alike of the one before. A style word ("Canadian rock") narrows it when the library has enough tracks in that style. The DJ says "We're on Canadian radio now." A band named after a country (America, Japan) still wins when it's in the library.
-- **Artist countries from MusicBrainz**, built in the background (one lookup a second, retrying when MusicBrainz is busy), kept in `data/countries.json` and checked daily for new artists. Artists without a MusicBrainz id are matched by exact name, only when every match agrees. Fix any by hand in Settings → Show or `COUNTRY_FIXES` (`Sarah Harmer=CA; Air=FR`).
+- **Artist countries from MusicBrainz**, built in the background (one lookup a second, retrying when MusicBrainz is busy), kept in `data/countries.json` and checked every 3 hours for new artists (Lidarr's adds reach Navidrome at once; with nothing new a check costs one Navidrome call). Artists without a MusicBrainz id are matched by exact name, only when every match agrees. Fix any by hand in Settings → Show or `COUNTRY_FIXES` (`Sarah Harmer=CA; Air=FR`).
 - **App icon** (`docs/icon.png`, `docs/icon.svg`), shown for the container on Unraid's Docker page through the `net.unraid.docker.icon` label.
 
 ## [0.3.0] - 2026-12-12

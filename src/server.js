@@ -171,10 +171,11 @@ setTimeout(() => librarian.retryAlbums().catch(() => {}), 60e3); // first check 
 const checkHealth = () => health.check().catch((e) => log.warn('library health check failed', { err: e.message }));
 setTimeout(checkHealth, 90e3);
 setInterval(checkHealth, 15 * 60e3);
-// Artist countries (for country requests): MusicBrainz, one lookup a second; then daily for new artists.
+// Artist countries (for country requests): MusicBrainz, one lookup a second; then every 3 hours for
+// new artists (Lidarr's adds reach Navidrome at once). With nothing new, that's one Navidrome call.
 const updateCountries = () => countries.refresh().catch((e) => log.warn('artist countries update failed', { err: e.message }));
 setTimeout(updateCountries, 45e3);
-setInterval(updateCountries, 24 * 3600e3);
+setInterval(updateCountries, 3 * 3600e3);
 
 // ---------- daily report ----------
 async function mailReport(r) {
