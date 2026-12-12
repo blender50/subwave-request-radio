@@ -1,0 +1,46 @@
+# Changelog
+
+Notable changes to subwave-request-radio. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-12
+
+### Added
+- **Connections panel** (Settings tab). It shows each service the sidecar uses (SUB/WAVE, Navidrome, Lidarr, email, the request-parsing model, Deezer, ListenBrainz, Last.fm) with its address, whether it's set up and whether it answers right now, plus **Send test email**. No password, key or token is ever shown.
+- **One-step Lidarr add for `LIDARR_ALBUM_PICK=newest`.** The artist is added with Lidarr's own "Monitor: Latest Album" and an immediate search, so Lidarr's post-add refresh has nothing to undo.
+- **The Activity feed shows what the DJ said**, and how many quiet tracks led to each request reminder.
+
+### Changed
+- **A run started from the web UI takes over straight away.** The old run's queued picks make way, so the new run starts after the current song, and "We're on X radio" waits until X is actually on air.
+- **Re-monitoring a new Lidarr artist after Lidarr's refresh is now routine (info), not a warning.** It warns only if the same artist needs it more than twice.
+
+### Fixed
+- **ListenBrainz (and other distant hosts) failing with `ETIMEDOUT`** on hosts without IPv6 routing. Outbound connections now prefer IPv4 and allow 2.5 s per attempt instead of 250 ms. ListenBrainz timeouts also allow for its slow answers.
+- **The Activity feed stuck on "Reconnecting…" after a sidecar restart.** It now checks the session, shows the sign-in when needed, reconnects, and skips lines it has already shown.
+
+## [0.1.0] - 2026-12-12
+
+First public release.
+
+### Added
+- **Request Radio show:** a listener request turns the show into artist radio (that artist plus similar artists from your library) or song radio (built around one song's sound), until the next request. Steering covers more, less, only them, mix it up, more like this, closer and wider.
+- **DJ behaviour:**
+  - the request plays before any of the sidecar's picks, and is promoted past them;
+  - credits the listener and owns misses ("can't find X, but maybe we can roll with Y");
+  - tolerates typos;
+  - hands back to the station when nothing in the library fits;
+  - asks for requests after quiet stretches, in rotating phrasings.
+- **Similar artists:** Deezer relatives you own, Navidrome's similar songs, SUB/WAVE's CLAP sound-alikes (with genre tags looked up in Navidrome) and rarity-weighted genre overlap. Untagged artists borrow their genres from Deezer. ListenBrainz similar artists serve as a second opinion. Same-named artists on Deezer are told apart by MusicBrainz ID, by overlap with the albums you own, or by fan count.
+- **Lidarr (optional):** fills library gaps around requests (the requested artist if missing, then its closest relatives), one studio album each, with a rolling 24-hour limit. Every add is tagged, and checked for a week to make sure it stays monitored.
+- **Web UI:**
+  - **Live:** steering, gauges, the queue and an activity feed;
+  - **Settings:** tuning changes apply live, without a restart;
+  - **Tools:** similar-artist explorer, library gaps, the Lidarr limit, a daily report preview, and SUB/WAVE library holds with a recommended answer.
+- **Daily email report:** requests, Lidarr adds, misses and errors, and any waiting SUB/WAVE library hold.
+- **SUB/WAVE skill** (`request-radio`), so the DJ's own links know what the show is built around.
+- **Deployment:** Docker Compose for any host, with Unraid notes, a fully commented `.env.example`, and an MIT licence.
+
+[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/blender50/subwave-request-radio/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/blender50/subwave-request-radio/releases/tag/v0.1.0

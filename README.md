@@ -253,6 +253,10 @@ npm test   # rules, engine, picker and Lidarr tests with mocked SUB/WAVE / Navid
 
 No dependencies: Node 22 standard library only.
 
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 MIT, the same as SUB/WAVE. See `LICENSE`.
