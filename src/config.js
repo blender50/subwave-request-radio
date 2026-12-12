@@ -27,6 +27,8 @@ export function loadConfig() {
 
     // The show this runs inside. Matched case-insensitively against activeShow id or name.
     show: str('SHOW_MATCH', 'Request Radio'),
+    // Who to credit for runs started from the web UI (empty = no credit).
+    operatorName: str('OPERATOR_NAME', ''),
 
     navidrome: {
       url: req('NAVIDROME_URL').replace(/\/$/, ''),

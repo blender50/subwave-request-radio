@@ -432,3 +432,22 @@ test('a run started from the web UI replaces the old run\'s queued picks and ann
   assert.match(said.slice(saidBefore).join(' '), /We're on MGMT radio now/);
   assert.ok(queued.filter((q) => q.artist === 'MGMT').length >= 1);
 });
+
+test('a run started from the web UI is credited as a studio pick, never as a listener request', async () => {
+  const { engine, said, airNext } = setup({ queueAhead: 2 });
+  engine.cfg.operatorName = 'Sam';
+  await engine.uiSeed('MGMT');
+  await engine.chain;
+  await airNext();
+  const line = said.join(' ');
+  assert.match(line, /Sam in the studio picked MGMT\. We're on MGMT radio now\./);
+  assert.doesNotMatch(line, /Thanks for the request, Sam/);
+});
+
+test('without an operator name, a web UI run has no credit', async () => {
+  const { engine, said, airNext } = setup({ queueAhead: 2 });
+  await engine.uiSeed('MGMT');
+  await engine.chain;
+  await airNext();
+  assert.match(said.join(' '), /^We're on MGMT radio now\. Keep the requests coming\./);
+});

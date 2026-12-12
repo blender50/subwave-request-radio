@@ -69,7 +69,7 @@ export class Engine {
 
   // Start a run from an artist or song, as if a listener had asked (but without the booth).
   uiSeed(text) {
-    return this.onWebhook({ event: 'request.received', simulated: true, origin: 'ui', requestedBy: null, text });
+    return this.onWebhook({ event: 'request.received', simulated: true, origin: 'ui', requestedBy: this.cfg.operatorName || null, text });
   }
 
   // Drop the current run and our queued picks; the station's own picker takes over until the next request.
@@ -116,7 +116,8 @@ export class Engine {
     this.st.sinceRequest = 0;
     const context = this.st.seed ? this.label() : null;
     const intent = await parseIntent(text, this.cfg.llm, context);
-    log.info('request', { who, text, intent });
+    const studio = e.origin === 'ui';
+    log.info('request', { who, text, intent, ...(studio ? { origin: 'ui' } : {}) });
 
     // A pending entry lets us recognise (and not reseed from) whatever the booth queues for this request.
     // awaitBooth: the booth's own track for this request must reach the queue before we queue anything,
@@ -142,7 +143,7 @@ export class Engine {
         // song, and "we're on X radio" waits until X is actually on air.
         const fromUi = e.origin === 'ui';
         if (fromUi && this.cfg.timing.promoteRequests !== false) await this.clearOurPicks('new run from the web UI');
-        this.setSeed(hit, who, intent.adjust, { holdUntilAirs: !e.simulated || fromUi, test: pending.test });
+        this.setSeed(hit, who, intent.adjust, { holdUntilAirs: !e.simulated || fromUi, test: pending.test, studio: fromUi });
         // The booth queues its own track for a real request: count it as the opening seed play,
         // so our first pick isn't the same artist (or the same song) back to back.
         if (!e.simulated) {
@@ -154,7 +155,7 @@ export class Engine {
         pending.wanted = intent.artist || intent.name || intent.title;
       }
     }
-    this.store.record('request', { who, text, intent, outcome: pending.state, seed: this.st.seed });
+    this.store.record('request', { who, text, intent, outcome: pending.state, seed: this.st.seed, ...(studio ? { origin: 'ui' } : {}) });
     this.store.save();
     await this.tick('request');
   }
@@ -180,7 +181,7 @@ export class Engine {
     return null;
   }
 
-  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false } = {}) {
+  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false } = {}) {
     const sh = this.cfg.shaping;
     this.st.seed = { ...seed, requestedBy: who, at: Date.now(), sid: randomUUID() };
     this.st.share = seed.mode === 'artist' ? (adjust === 'just' ? 1 : adjust === 'more' ? step(sh.shareSteps, sh.defaultShare, +1) : adjust === 'less' ? step(sh.shareSteps, sh.defaultShare, -1) : sh.defaultShare) : null;
@@ -194,23 +195,25 @@ export class Engine {
     if (this.librarian && !test) this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null }).catch(() => {});
     if (!announce) return;
     const name = seed.mode === 'artist' ? seed.artist : `"${seed.title}" by ${seed.artist}`;
-    const credit = who ? ` Thanks for the request, ${who}.` : '';
+    // A run started from the web UI is a studio pick: credit it as one, never as a listener's request.
+    const credit = who && !studio ? ` Thanks for the request, ${who}.` : '';
+    const lead = who && studio ? `${who} in the studio picked ${name}. ` : '';
     let text;
     if (standInFor) text = `Hey, I can't find ${standInFor} in the stacks, but maybe we can roll with ${name}.${credit}`;
-    else if (this.st.share === 1) text = `You got it: all ${seed.artist} for a while.${credit}`;
-    else text = `We're on ${this.label()} now.${credit} Keep the requests coming.`;
+    else if (this.st.share === 1) text = `${lead}You got it: all ${seed.artist} for a while.${credit}`;
+    else text = `${lead}We're on ${this.label()} now.${credit} Keep the requests coming.`;
 
     if (!holdUntilAirs) return this.announce(text);
     // WWARDJD: don't announce "we're on X radio" over the track before X. The booth's request
     // track can only join the queue behind what's already lined up, so wait until it actually airs.
     this.st.heldAnnouncement = {
       text,
-      upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : `${name} is coming up next.${who ? ` That one's for ${who}.` : ''}`,
+      upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : `${name} is coming up next.${who && !studio ? ` That one's for ${who}.` : ''}`,
       // The booth is playing a different artist for the request than the one we're building on.
       placeholder: placeholder
         ? { from: placeholder, text: `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up some ${seed.artist}.${credit}` }
         : null,
-      who,
+      who: studio ? null : who, // a studio pick has no booth track to match by requester
       mode: seed.mode,
       artist: seed.artist,
       trackId: seed.trackId || null,

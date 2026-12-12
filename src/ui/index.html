@@ -596,7 +596,8 @@ const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a requ
 function describe(e) {
   switch (e.msg) {
     case 'queued': return `Queued <b>${esc(e.artist)}</b> – ${esc(e.title)} <span class="why">(${esc(e.source)})</span>`;
-    case 'request': return `<b>${esc(e.who || 'Someone')}</b> asked: “${esc(e.text)}” <span class="why">→ ${esc(e.intent?.kind)}${e.intent?.adjust ? '/' + esc(e.intent.adjust) : ''}</span>`;
+    case 'request': if (e.origin === 'ui') return `<b>${esc(e.who || 'Studio')}</b> started a run here: “${esc(e.text)}”`;
+      return `<b>${esc(e.who || 'Someone')}</b> asked: “${esc(e.text)}” <span class="why">→ ${esc(e.intent?.kind)}${e.intent?.adjust ? '/' + esc(e.intent.adjust) : ''}</span>`;
     case 'seed': return `Now <b>${esc(e.seed?.mode === 'song' ? `“${e.seed.title}” by ${e.seed.artist}` : e.seed?.artist)} radio</b>${e.share ? ` <span class="why">(${Math.round(e.share * 100)}% share)</span>` : ''}`;
     case 'made room for a request': return `Made room for ${esc(e.for)}: removed ${esc(e.removed)}`;
     case 'could not move request ahead of our pick': return `Couldn’t move the request ahead of ${esc(e.pick)} <span class="why">(${esc(e.reason)})</span>`;

@@ -107,3 +107,15 @@ test('full quota shows when the next slot frees', () => {
   const r = buildReport(dir, { tz: 'America/Vancouver', maxPerDay: 2 });
   assert.match(r.text, /2 of 2 used in the last 24 h; next slot frees /);
 });
+
+test('runs started from the web UI show as "(web UI)", named or not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rep-'));
+  const ev = [
+    { t: iso(60), kind: 'request', who: 'Sam', text: 'The Kills', outcome: 'hit', origin: 'ui', seed: { mode: 'artist', artist: 'The Kills' } },
+    { t: iso(50), kind: 'request', who: null, text: 'Loony', outcome: 'hit', origin: 'ui', seed: { mode: 'artist', artist: 'Loony' } },
+  ];
+  writeFileSync(join(dir, 'events.jsonl'), ev.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  const r = buildReport(dir, {});
+  assert.match(r.text, /Sam \(web UI\): "The Kills"/);
+  assert.match(r.text, /studio \(web UI\): "Loony"/);
+});

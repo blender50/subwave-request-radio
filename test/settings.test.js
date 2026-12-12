@@ -10,6 +10,7 @@ setLevel('error');
 
 const cfg = () => ({
   show: 'Request Radio',
+  operatorName: '',
   announceMode: 'raw',
   shaping: { defaultShare: 0.3, shareSteps: [0.15, 0.3, 0.5, 0.7, 1], similarMinGenre: 0.3, artistGap: 3, songTopN: 8, promptEvery: 6, maxSeedOnly: 1 },
   timing: { queueAhead: 2, promoteRequests: true, clearOnShowEnd: true, requestMatchTimeoutS: 120, jitLeadS: 150 },

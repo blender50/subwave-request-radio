@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+- **Operator name** (Settings → Show, or `OPERATOR_NAME`). Runs you start from the web UI are credited as studio picks, for example "Sam in the studio picked The Kills. We're on The Kills radio now.", never as a listener's request. They show as "Sam (web UI)" in Activity and the daily report; with no name set, they show as "studio (web UI)".
+
 ### Changed
 - **README:** the Development section notes that every change adds a `CHANGELOG.md` entry under Unreleased.
 
@@ -48,6 +53,7 @@ First public release.
 - **SUB/WAVE skill** (`request-radio`), so the DJ's own links know what the show is built around.
 - **Deployment:** Docker Compose for any host, with Unraid notes, a fully commented `.env.example`, and an MIT licence.
 
-[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/blender50/subwave-request-radio/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/blender50/subwave-request-radio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/blender50/subwave-request-radio/releases/tag/v0.1.0

@@ -9,6 +9,7 @@ export const TUNABLES = [
   // The show
   { key: 'show', group: 'Show', label: 'Show name to run inside', type: 'text', help: 'Must match the SUB/WAVE show name exactly (case ignored).' },
   { key: 'announceMode', group: 'Show', label: 'How the DJ reads our lines', type: 'enum', options: ['raw', 'styled'], help: 'Raw is read as written. Styled lets the DJ reword it, which can lose the meaning.' },
+  { key: 'operatorName', group: 'Show', label: 'Your name, credited for runs started from this page', type: 'text', optional: true, help: 'Leave empty for no credit. The DJ says it as a studio pick, not a listener request.' },
   { key: 'shaping.promptEvery', group: 'Show', label: 'Ask for requests after this many quiet tracks', type: 'int', min: 0, max: 30, help: '0 turns the reminder off.' },
 
   // Shaping the run
@@ -132,7 +133,7 @@ export function coerce(t, v) {
       return String(v);
     case 'text': {
       const s = String(v).trim();
-      if (!s) bad('can’t be empty');
+      if (!s && !t.optional) bad('can’t be empty');
       if (s.length > 200) bad('is too long');
       return s;
     }

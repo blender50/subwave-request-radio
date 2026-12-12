@@ -27,7 +27,7 @@ export function buildReport(dataDir, { hours = 24, now = Date.now(), tz = proces
     else if (later?.kind === 'request.stand-in') ((outcome = `not in library; booth played ${later.standIn?.artist} instead`), (miss = true));
     else if (later?.kind === 'request.fallback') ((outcome = later.alt ? `not in library; rolled with ${later.alt.artist}` : 'not found; nothing close in the library'), (miss = true));
     else ((outcome = 'not in library (no resolution logged)'), (miss = true));
-    requests.push({ t: e.t, who: e.who || 'anon', text: e.text, outcome, miss });
+    requests.push({ t: e.t, who: e.origin === 'ui' ? `${e.who || 'studio'} (web UI)` : e.who || 'anon', text: e.text, outcome, miss });
   }
 
   const attempts = Object.values(lidarr.attempted || {}).filter((a) => a.at >= since);
