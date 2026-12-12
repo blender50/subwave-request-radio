@@ -417,3 +417,18 @@ test('request prompts rotate and never repeat back to back', async () => {
   assert.match(requestPrompt('Loony radio', 5), /^Loony radio rolls on/);
   assert.notEqual(requestPrompt(null, 1), requestPrompt(null, 2));
 });
+
+test('a run started from the web UI replaces the old run\'s queued picks and announces when it airs', async () => {
+  const { engine, queued, upcoming, removedIds, said, airNext } = setup({ queueAhead: 2 });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  assert.equal(upcoming.length, 2, 'old run has two queued');
+  const saidBefore = said.length;
+  await engine.uiSeed('MGMT');
+  await engine.chain;
+  assert.equal(removedIds.length, 2, 'old picks removed');
+  assert.equal(upcoming[0].artist, 'MGMT', 'new run plays right after the current song');
+  assert.ok(!said.slice(saidBefore).some((l) => /MGMT radio/.test(l)), 'not announced before it airs');
+  await airNext(); // MGMT's first track goes on air
+  assert.match(said.slice(saidBefore).join(' '), /We're on MGMT radio now/);
+  assert.ok(queued.filter((q) => q.artist === 'MGMT').length >= 1);
+});

@@ -137,7 +137,12 @@ export class Engine {
       const hit = await this.resolve(intent);
       if (hit) {
         pending.state = 'hit';
-        this.setSeed(hit, who, intent.adjust, { holdUntilAirs: !e.simulated, test: pending.test });
+        // A run started from the web UI changes direction now, as a DJ would: our picks from the old
+        // run that haven't started make way, so the new run's first track plays after the current
+        // song, and "we're on X radio" waits until X is actually on air.
+        const fromUi = e.origin === 'ui';
+        if (fromUi && this.cfg.timing.promoteRequests !== false) await this.clearOurPicks('new run from the web UI');
+        this.setSeed(hit, who, intent.adjust, { holdUntilAirs: !e.simulated || fromUi, test: pending.test });
         // The booth queues its own track for a real request: count it as the opening seed play,
         // so our first pick isn't the same artist (or the same song) back to back.
         if (!e.simulated) {
@@ -218,7 +223,7 @@ export class Engine {
     const h = this.st.heldAnnouncement;
     if (!h) return;
     const isIt =
-      (e.source === 'request' && sameRequester(e.requestedBy, h.who)) ||
+      (e.source === 'request' && h.who && sameRequester(e.requestedBy, h.who)) ||
       (h.mode === 'artist' && norm(e.artist) === norm(h.artist)) ||
       (h.mode === 'song' && e.sourceTrackId && e.sourceTrackId === h.trackId);
     if (isIt) {
