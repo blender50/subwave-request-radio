@@ -1,0 +1,335 @@
+import { norm } from './navidrome.js';
+import { log } from './log.js';
+import { libraryGenresFor } from './similar.js';
+
+// Chooses the next track for the current seed. WWARDJD: shape the run, don't loop, don't jar.
+export class Picker {
+  constructor({ subwave, navidrome, similar, shaping }) {
+    this.sw = subwave;
+    this.nd = navidrome;
+    this.sim = similar;
+    this.shaping = shaping;
+    this.cache = new Map(); // per-seed candidate pools
+  }
+
+  clearCache() {
+    this.cache.clear();
+  }
+
+  async memo(key, fn) {
+    if (!this.cache.has(key)) this.cache.set(key, await fn().catch((e) => (log.warn('source failed', { key, err: e.message }), [])));
+    return this.cache.get(key);
+  }
+
+  // Returns { track, source, exhausted? } or null.
+  async next(st) {
+    const seed = st.seed;
+    if (!seed) return null;
+    return seed.mode === 'artist' ? this.nextArtist(st) : this.nextSong(st);
+  }
+
+  eligible(st, t, { allowSeedArtist = true } = {}) {
+    if (!t?.id || st.playedIds.includes(t.id)) return false;
+    const a = norm(t.artist);
+    if (!allowSeedArtist && st.seed && a === norm(st.seed.artist)) return false;
+    // Keep non-seed artists from bunching up.
+    const gap = st.recentArtists.slice(0, this.shaping.artistGap).map(norm);
+    if (gap.includes(a) && a !== norm(st.seed?.artist)) return false;
+    return true;
+  }
+
+  async nextArtist(st) {
+    const seed = st.seed;
+    const share = st.share ?? this.shaping.defaultShare;
+    const { total = 0, seed: seedPicks = 0 } = st.picks || {};
+    // Seed artist when our picks are behind the target share (first pick after a request is always the seed artist).
+    const wantSeed = share >= 1 || total === 0 || seedPicks < share * (total + 1) - 0.5;
+
+    if (wantSeed) {
+      const own = await this.seedPool(st);
+      const pick = own.find((t) => this.eligible(st, t));
+      if (pick) return { track: pick, source: 'seed-artist' };
+      if (share >= 1) return { ...(await this.similarArtist(st)), exhausted: true };
+    }
+    const sim = await this.similarArtist(st);
+    if (sim) return sim;
+    // Nothing in the library sounds like this artist. WWARDJD: one more of theirs, then hand the
+    // station back rather than playing one artist on a loop.
+    if ((st.picks?.seedOnly || 0) >= (this.shaping.maxSeedOnly ?? 1)) return { handBack: true };
+    return this.fallbackSeedArtist(st);
+  }
+
+  // The seed artist's own tracks: top songs first (shuffled among themselves), then the rest.
+  seedPool(st) {
+    const seed = st.seed;
+    return this.memo(`artist:${seed.artistId}`, async () => {
+      const top = await this.nd.topSongs(seed.artist, 30).catch(() => []);
+      const all = await this.nd.artistSongs(seed.artistId);
+      const topIds = new Set(top.map((t) => t.id));
+      return [...shuffle(all.filter((t) => topIds.has(t.id))), ...shuffle(all.filter((t) => !topIds.has(t.id)))];
+    });
+  }
+
+  // Similar-artist picks. Every source (Deezer peers you own, Navidrome similar, CLAP sound-alikes,
+  // and library tracks in the seed's own genres) feeds one pool, scored by how much *specific*
+  // genre the candidate shares with the seed. Navidrome pads its list with random library
+  // tracks when it knows few neighbours, and CLAP crosses genres freely, so neither is trusted
+  // on its own: a candidate must be a Deezer peer or clear the genre bar. If nothing does, we
+  // return null and the caller plays more of the requested artist instead of filler.
+  async similarArtist(st) {
+    const ranked = await this.memo(`cands:${st.seed.artistId}`, () => this.scoreCandidates(st));
+    for (const relaxed of [false, true]) {
+      const ok = ranked.filter((c) =>
+        relaxed ? c.id && !st.playedIds.includes(c.id) : this.eligible(st, c, { allowSeedArtist: false }),
+      );
+      if (ok.length) {
+        const c = ok[Math.floor(Math.random() * Math.min(ok.length, 4))]; // variety among the best few
+        return { track: c, source: (relaxed ? 'similar-relaxed:' : 'similar:') + c.why };
+      }
+    }
+    return null;
+  }
+
+  async scoreCandidates(st, { keepRejected = false } = {}) {
+    const seed = st.seed;
+    const own = await this.seedPool(st);
+    const weights = await this.genreWeights();
+    // Seed profile: each of its genres, weighted by rarity × how many of its tracks carry it.
+    const freq = new Map();
+    for (const t of own) for (const g of t.genres || []) freq.set(norm(g), (freq.get(norm(g)) || 0) + 1);
+    const profile = new Map([...freq].map(([g, n]) => [g, (weights.get(g) ?? weights.default) * Math.sqrt(n)]));
+    // Untagged files (Loony): borrow the profile from Deezer — the artist's own album genres, or its
+    // relatives' — mapped onto the genre names this library uses.
+    let borrowed = null;
+    let groups = null; // borrowed: [{ deezer, w, libs:Set }]
+    if (!profile.size && this.sim?.borrowedGenres) {
+      const b = await this.sim.borrowedGenres(seed.artist).catch(() => ({ genres: [] }));
+      const libNames = [...weights.names.values()];
+      const total = [...weights.count.values()].reduce((a, n) => a + n, 0) + 1;
+      // Each Deezer genre counts once, however many library tags it maps to, weighted by how often
+      // it appears and how rare its whole family is in this library: "R&B" (a few hundred tracks)
+      // outweighs "Pop" (every flavour of pop together).
+      groups = b.genres
+        .map((g) => {
+          const libs = new Set(libraryGenresFor(g.name, libNames).map(norm));
+          const songs = [...libs].reduce((a, k) => a + (weights.count.get(k) || 0), 0);
+          return { deezer: g.name, libs, w: Math.sqrt(g.n) * Math.log(total / (songs + 1)) };
+        })
+        .filter((g) => g.libs.size && g.w > 0);
+      // The artist's main genre on Deezer (most albums; Deezer's order breaks ties) must be matched:
+      // sharing only a side genre (Loony's hip hop or pop) isn't enough to sit next to her.
+      if (groups.length) groups[0].primary = true;
+      // Search the rarest tags of the heaviest families.
+      for (const g of [...groups].sort((a, b) => b.w - a.w)) {
+        const libs = [...g.libs].filter((k) => (weights.count.get(k) || 0) >= 5).sort((a, b) => (weights.get(b) || 0) - (weights.get(a) || 0)).slice(0, 2);
+        for (const k of libs) profile.set(k, g.w);
+      }
+      if (groups.length) borrowed = b.from;
+      log.info('borrowed genres', {
+        artist: seed.artist,
+        from: b.from,
+        families: groups.map((g) => `${g.deezer}${g.primary ? ' (main)' : ''} ${g.w.toFixed(2)} (${g.libs.size} tags)`),
+        search: [...profile.keys()].map((k) => weights.names.get(k) || k),
+      });
+    }
+    const profileTotal = [...profile.values()].reduce((a, b) => a + b, 0) || 1;
+    const groupTotal = groups?.reduce((a, g) => a + g.w, 0) || 1;
+    const tagsOf = (t) => new Set((t.genres || (t.genre ? String(t.genre).split(/[,;/]/) : [])).map(norm));
+    const matchesPrimary = (t) => !groups?.length || [...tagsOf(t)].some((x) => groups[0].libs.has(x));
+    const genreScore = (t) => {
+      const gs = new Set((t.genres || (t.genre ? String(t.genre).split(/[,;/]/) : [])).map(norm));
+      if (groups?.length) return groups.reduce((a, g) => a + ([...gs].some((x) => g.libs.has(x)) ? g.w : 0), 0) / groupTotal;
+      let s = 0;
+      for (const g of gs) s += profile.get(g) || 0;
+      return s / profileTotal;
+    };
+
+    const cands = new Map();
+    const add = (t, why, bonus = 0) => {
+      if (!t?.id || norm(t.artist) === norm(seed.artist)) return;
+      const prev = cands.get(t.id);
+      const c = prev || { ...t, why, bonus: 0, sources: new Set() };
+      c.bonus = Math.max(c.bonus, bonus);
+      c.sources.add(why);
+      cands.set(t.id, c);
+    };
+
+    // Deezer peers you actually own — the strongest signal.
+    const peers = await this.libraryArtistsLike(seed.artist, 15).catch(() => []);
+    for (const a of peers) {
+      // A relative only ListenBrainz names (it leans popular) ranks higher but still has to clear the
+      // style bar; Deezer's relatives qualify outright.
+      const lbOnly = a.via && !a.via.includes('deezer');
+      for (const t of await this.nd.topSongs(a.name, 15).catch(() => [])) {
+        if (!lbOnly) add(t, 'peer', 0.5 + 0.3 * (a.match ?? 0.5));
+        else {
+          add(t, 'peer(listenbrainz)', 0);
+          const c = cands.get(t.id);
+          if (c) c.lift = Math.max(c.lift || 0, 0.2 * (a.match ?? 0.5));
+        }
+      }
+    }
+    for (const t of await this.nd.similarToArtist(seed.artistId, 80).catch(() => [])) add(t, 'navidrome');
+    for (const t of await this.soundAlikesOfArtist(st).catch(() => [])) add(t, 'sound');
+    // Library tracks in the seed's most distinctive genres.
+    const top = [...profile].filter(([g]) => (weights.count.get(g) || 0) >= 5).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    for (const [g] of top) {
+      const name = weights.names.get(g) || g;
+      let songs = [];
+      try {
+        songs = await this.nd.songsByGenre(name, 150);
+      } catch {}
+      for (const t of songs) add(t, borrowed ? 'genre(deezer)' : 'genre');
+    }
+
+    // CLAP results carry no genre tags (or file details): fill them in from Navidrome before scoring,
+    // or every sound-alike scores 0 and is thrown away.
+    const bare = [...cands.values()].filter((c) => !c.genres?.length && !c.genre).slice(0, 60);
+    for (let i = 0; i < bare.length; i += 6) {
+      await Promise.all(
+        bare.slice(i, i + 6).map(async (c) => {
+          const full = await this.nd.getSong(c.id).catch(() => null);
+          if (full) Object.assign(c, { ...full, why: c.why, bonus: c.bonus, sources: c.sources });
+        }),
+      );
+    }
+
+    const min = this.shaping.similarMinGenre ?? 0.3;
+    const out = [];
+    for (const c of cands.values()) {
+      c.genreScore = genreScore(c);
+      c.score = c.genreScore + c.bonus + (c.lift || 0) + (c.sources.size > 1 ? 0.05 * (c.sources.size - 1) : 0);
+      c.accepted = c.bonus > 0 || (c.genreScore >= min && matchesPrimary(c));
+      // Why, where the bar alone doesn't show it (for the web UI's similar-artists table).
+      c.reason = c.bonus > 0 ? 'Deezer relative you own'
+        : !c.accepted && c.genreScore >= min ? `misses main genre (${groups[0].deezer})`
+        : c.sources.has('peer(listenbrainz)') ? (c.accepted ? 'ListenBrainz relative you own' : 'ListenBrainz relative, but a different style') : null;
+      c.why = [...c.sources].join('+');
+      if (c.accepted || keepRejected) out.push(c);
+    }
+    // Spread across artists: best track per artist first, then the rest.
+    out.sort((a, b) => b.score - a.score);
+    const firstPerArtist = new Set();
+    const lead = [], tail = [];
+    for (const c of out) (firstPerArtist.has(norm(c.artist)) ? tail : (firstPerArtist.add(norm(c.artist)), lead)).push(c);
+    return [...lead, ...tail];
+  }
+
+  // Rarity weight per genre across the library: "Rock" (thousands of tracks) ≈ 0, "Country Folk" high.
+  async genreWeights() {
+    if (this._gw && Date.now() - this._gw.at < 6 * 3600e3) return this._gw.w;
+    let list = [];
+    try {
+      list = await this.nd.genres();
+    } catch (e) {
+      log.warn('genre list unavailable; genres weighted equally', { err: e.message });
+    }
+    const total = list.reduce((a, g) => a + g.songs, 0) || 1;
+    const w = new Map();
+    w.count = new Map();
+    w.names = new Map();
+    for (const g of list) {
+      const k = norm(g.name);
+      w.set(k, Math.log((total + 1) / (g.songs + 1)));
+      w.count.set(k, g.songs);
+      w.names.set(k, g.name);
+    }
+    w.default = Math.log(total + 1); // unknown genre: treat as rare
+    this._gw = { w, at: Date.now() };
+    return w;
+  }
+
+  // SUB/WAVE's CLAP sound-alikes for a handful of the seed artist's tracks, by other artists.
+  async soundAlikesOfArtist(st) {
+    const seed = st.seed;
+    const own = (await this.seedPool(st)).slice(0, 4);
+    const best = new Map();
+    for (const t of own) {
+      const r = await this.sw.similarTracks(t.id, 20).catch(() => ({ results: [] }));
+      for (const x of r.results || []) {
+        if (norm(x.artist) === norm(seed.artist)) continue;
+        if (!best.has(x.id) || best.get(x.id).similarity < x.similarity) best.set(x.id, x);
+      }
+    }
+    return [...best.values()].sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0));
+  }
+
+  async fallbackSeedArtist(st) {
+    const own = await this.seedPool(st);
+    const pick = own.find((t) => this.eligible(st, t));
+    return pick ? { track: pick, source: 'seed-artist-only' } : null;
+  }
+
+  async nextSong(st) {
+    const seed = st.seed;
+    const topN = st.topN ?? this.shaping.songTopN;
+
+    // The requested song itself first.
+    if ((st.picks?.total || 0) === 0 && !st.playedIds.includes(seed.trackId) && !seed.alreadyQueued) {
+      const t = await this.nd.getSong(seed.trackId).catch(() => null);
+      if (t) return { track: t, source: 'seed-song' };
+    }
+
+    const ranked = await this.memo(`simS:${seed.trackId}`, () => this.rankSongNeighbours(seed));
+    const pool = ranked.filter((t) => this.eligible(st, t)).slice(0, topN);
+    if (pool.length) return { track: pool[Math.floor(Math.random() * Math.min(pool.length, 3))], source: pool[0].source };
+
+    // Widen once before giving up.
+    const wide = ranked.filter((t) => this.eligible(st, t));
+    if (wide.length) return { track: wide[0], source: wide[0].source + '-wide' };
+    return null;
+  }
+
+  // CLAP sound-alikes re-ranked by genre overlap and artist similarity (Deezer/Last.fm), so a mellow
+  // Stone Temple Pilots cut doesn't outrank Zero 7 after Morcheeba.
+  async rankSongNeighbours(seed) {
+    const seedSong = await this.nd.getSong(seed.trackId).catch(() => null);
+    const seedGenres = new Set((seedSong?.genres || []).map(norm));
+    const likeArtists = new Map((await this.sim.similarArtists(seed.artist, 100).catch(() => [])).map((a) => [norm(a.name), a.match]));
+
+    const out = new Map();
+    const add = (t, base, source) => {
+      if (!t?.id || t.id === seed.trackId || out.has(t.id)) return;
+      const genres = (t.genres || (t.genre ? String(t.genre).split(/[,;/]/) : [])).map((g) => norm(g));
+      const overlap = genres.filter((g) => seedGenres.has(g)).length;
+      const lfm = norm(t.artist) === norm(seed.artist) ? 0.6 : likeArtists.get(norm(t.artist)) || 0;
+      const score = base + (overlap ? 0.04 + 0.01 * overlap : 0) + 0.06 * lfm;
+      out.set(t.id, { ...t, genres, score, source });
+    };
+
+    const clap = await this.sw.similarTracks(seed.trackId, 40).catch(() => ({ results: [] }));
+    for (const r of clap.results || []) add(r, r.similarity ?? 0.9, 'sound-alike');
+
+    if (out.size < 10) {
+      for (const t of await this.nd.similarToSong(seed.trackId, 40).catch(() => [])) add(t, 0.88, 'navidrome-similar-song');
+    }
+    if (out.size < 10 && this.sim.enabled) {
+      for (const t of (await this.sim.similarTracks(seed.artist, seed.title, 30).catch(() => [])).slice(0, 20)) {
+        const s = await this.nd.findSong(t.title, t.artist).catch(() => null);
+        if (s) add(s, 0.85 + 0.05 * t.match, 'similar-song');
+      }
+    }
+    return [...out.values()].sort((a, b) => b.score - a.score);
+  }
+
+  // Similar artists (Deezer/Last.fm) that actually exist in the library.
+  async libraryArtistsLike(name, max = 10) {
+    const sims = await this.sim.similarArtists(name, 50).catch(() => []);
+    const found = [];
+    for (const s of sims) {
+      const a = await this.nd.findArtist(s.name).catch(() => null);
+      if (a) found.push({ ...a, match: s.match, via: s.via });
+      if (found.length >= max) break;
+    }
+    return found;
+  }
+}
+
+export function shuffle(a) {
+  const r = [...a];
+  for (let i = r.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [r[i], r[j]] = [r[j], r[i]];
+  }
+  return r;
+}

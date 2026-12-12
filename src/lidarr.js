@@ -1,0 +1,122 @@
+import { fetchJson } from './http.js';
+import { norm } from './navidrome.js';
+
+// Minimal Lidarr v1 client: look up and add an artist (unmonitored, no search), then monitor and
+// search exactly one album, so a whole back catalogue is never grabbed.
+export class Lidarr {
+  constructor(cfg) {
+    this.cfg = cfg;
+  }
+
+  get configured() {
+    return Boolean(this.cfg.url && this.cfg.key);
+  }
+
+  api(method, path, body) {
+    return fetchJson(`${this.cfg.url}/api/v1${path}`, { method, body, headers: { 'X-Api-Key': this.cfg.key }, timeoutS: 30 });
+  }
+
+  // Names (normalised) and MusicBrainz ids of every artist Lidarr already tracks, with or without files.
+  async known() {
+    const list = await this.api('GET', '/artist');
+    return {
+      names: new Set(list.map((a) => norm(a.artistName))),
+      ids: new Set(list.map((a) => a.foreignArtistId)),
+    };
+  }
+
+  // Exact (normalised) name match only: adding the wrong artist is worse than adding none.
+  async lookup(name) {
+    const list = await this.api('GET', `/artist/lookup?term=${encodeURIComponent(name)}`);
+    return list.find((a) => norm(a.artistName) === norm(name)) || null;
+  }
+
+  async defaults() {
+    if (this._defaults) return this._defaults;
+    const [roots, qps, mps, tags] = await Promise.all([
+      this.api('GET', '/rootfolder'),
+      this.api('GET', '/qualityprofile'),
+      this.api('GET', '/metadataprofile'),
+      this.api('GET', '/tag'),
+    ]);
+    const byName = (list, name, key = 'name') => (name ? list.find((x) => norm(x[key]) === norm(name)) : null) || list[0];
+    const root = byName(roots, this.cfg.rootFolder, 'path');
+    const qp = byName(qps, this.cfg.qualityProfile);
+    const mp = byName(mps, this.cfg.metadataProfile);
+    if (!root || !qp || !mp) throw new Error('Lidarr has no root folder / quality profile / metadata profile');
+    let tag = tags.find((t) => norm(t.label) === norm(this.cfg.tag));
+    if (!tag && this.cfg.tag) tag = await this.api('POST', '/tag', { label: this.cfg.tag });
+    this._defaults = { rootFolderPath: root.path, qualityProfileId: qp.id, metadataProfileId: mp.id, tags: tag ? [tag.id] : [] };
+    return this._defaults;
+  }
+
+  async addArtist(found) {
+    const d = await this.defaults();
+    return this.api('POST', '/artist', {
+      ...found,
+      ...d,
+      monitored: true,
+      monitorNewItems: 'none',
+      addOptions: { monitor: 'none', searchForMissingAlbums: false },
+    });
+  }
+
+  // A freshly added artist's albums appear once Lidarr's metadata refresh finishes.
+  async waitForAlbums(artistId, { tries = 12, everyMs = 15000 } = {}) {
+    for (let i = 0; i < tries; i++) {
+      const albums = await this.api('GET', `/album?artistId=${artistId}`);
+      if (albums.length) return albums;
+      await new Promise((r) => setTimeout(r, everyMs));
+    }
+    return [];
+  }
+
+  // Lidarr adds the artist unmonitored when addOptions.monitor is 'none', and an unmonitored artist's
+  // albums are never downloaded — so monitor the artist (new albums stay off) along with the one album.
+  async monitorAndSearch(albumId, artistId) {
+    if (artistId) {
+      const a = await this.api('GET', `/artist/${artistId}`);
+      if (!a.monitored) await this.api('PUT', `/artist/${artistId}`, { ...a, monitored: true, monitorNewItems: 'none' });
+    }
+    await this.api('PUT', '/album/monitor', { albumIds: [albumId], monitored: true });
+    return this.api('POST', '/command', { name: 'AlbumSearch', albumIds: [albumId] });
+  }
+
+  // Lidarr's own refresh of a just-added artist can save over our "monitored" flag, and an
+  // unmonitored artist downloads nothing. Re-check later; if it was undone, monitor the artist and
+  // album again and re-run the search (unless the album already has files).
+  async ensureMonitored(artistId, albumTitle) {
+    const a = await this.api('GET', `/artist/${artistId}`);
+    if (a.monitored) return { changed: false };
+    await this.api('PUT', `/artist/${artistId}`, { ...a, monitored: true, monitorNewItems: 'none' });
+    const albums = albumTitle ? await this.api('GET', `/album?artistId=${artistId}`) : [];
+    const album = albums.find((x) => norm(x.title) === norm(albumTitle));
+    if (!album) return { changed: true, searched: false };
+    await this.api('PUT', '/album/monitor', { albumIds: [album.id], monitored: true });
+    if ((album.statistics?.trackFileCount || 0) > 0) return { changed: true, searched: false };
+    await this.api('POST', '/command', { name: 'AlbumSearch', albumIds: [album.id] });
+    return { changed: true, searched: true };
+  }
+}
+
+// Studio albums only, released already. "popular": the album holding most of the artist's top
+// tracks (from Deezer), then Lidarr's rating votes; "newest": latest release date.
+export function chooseAlbum(albums, { pick = 'popular', popularTitles = [] } = {}) {
+  const now = Date.now();
+  const studio = albums.filter(
+    (a) => a.albumType === 'Album' && !(a.secondaryTypes || []).length && (!a.releaseDate || Date.parse(a.releaseDate) <= now),
+  );
+  if (!studio.length) return null;
+  const newest = [...studio].sort((a, b) => Date.parse(b.releaseDate || 0) - Date.parse(a.releaseDate || 0))[0];
+  if (pick === 'newest') return newest;
+
+  const counts = new Map();
+  for (const t of popularTitles) counts.set(norm(t), (counts.get(norm(t)) || 0) + 1);
+  const byTop = studio
+    .map((a) => ({ a, n: counts.get(norm(a.title)) || 0 }))
+    .filter((x) => x.n > 0)
+    .sort((x, y) => y.n - x.n)[0];
+  if (byTop) return byTop.a;
+  const byVotes = [...studio].sort((a, b) => (b.ratings?.votes || 0) - (a.ratings?.votes || 0))[0];
+  return byVotes?.ratings?.votes ? byVotes : newest;
+}

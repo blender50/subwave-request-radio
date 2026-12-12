@@ -1,0 +1,8 @@
+.env
+data/
+node_modules/
+openapi.json
+key-paths.json
+compose.override.yaml
+compose.override.yml
+ref/

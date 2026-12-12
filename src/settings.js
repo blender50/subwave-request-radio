@@ -1,0 +1,142 @@
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { log } from './log.js';
+
+// Settings that can be changed from the web UI while running. Each one is a path into the live
+// config object, so a change takes effect at once. Saved overrides live in data/settings.json and
+// win over .env on start-up. Secrets (passwords, keys, tokens, URLs) are deliberately not here.
+export const TUNABLES = [
+  // The show
+  { key: 'show', group: 'Show', label: 'Show name to run inside', type: 'text', help: 'Must match the SUB/WAVE show name exactly (case ignored).' },
+  { key: 'announceMode', group: 'Show', label: 'How the DJ reads our lines', type: 'enum', options: ['raw', 'styled'], help: 'Raw is read as written. Styled lets the DJ reword it, which can lose the meaning.' },
+  { key: 'shaping.promptEvery', group: 'Show', label: 'Ask for requests after this many quiet tracks', type: 'int', min: 0, max: 30, help: '0 turns the reminder off.' },
+
+  // Shaping the run
+  { key: 'shaping.defaultShare', group: 'Artist radio', label: 'Share of tracks by the requested artist', type: 'number', min: 0.05, max: 1, step: 0.05, help: '0.3 is about one in three.' },
+  { key: 'shaping.shareSteps', group: 'Artist radio', label: 'Steps for “more” and “less”', type: 'list', min: 0.05, max: 1, help: 'Comma-separated, e.g. 0.15, 0.3, 0.5, 0.7, 1' },
+  { key: 'shaping.similarMinGenre', group: 'Artist radio', label: 'How closely similar artists must match in style', type: 'number', min: 0, max: 1, step: 0.01, help: 'Raise if picks wander off-style; lower if it keeps falling back to the requested artist.' },
+  { key: 'shaping.maxSeedOnly', group: 'Artist radio', label: 'Extra tracks by the requested artist when nothing similar is found', type: 'int', min: 0, max: 10, help: 'Then the run hands back to the station. 0 hands back right after the request.' },
+  { key: 'shaping.artistGap', group: 'Artist radio', label: 'Tracks before a similar artist can repeat', type: 'int', min: 0, max: 10 },
+  { key: 'shaping.songTopN', group: 'Song radio', label: 'Sound-alikes to choose from', type: 'int', min: 1, max: 50, help: 'Fewer stays closer to the requested song.' },
+
+  // Queue behaviour
+  { key: 'timing.queueAhead', group: 'Queue', label: 'Tracks kept queued ahead', type: 'int', min: 1, max: 3, help: '2 matches SUB/WAVE’s pair-drain.' },
+  { key: 'timing.promoteRequests', group: 'Queue', label: 'Move requests ahead of our picks', type: 'bool', help: 'Removes our unplayed picks so a request plays next.' },
+  { key: 'timing.clearOnShowEnd', group: 'Queue', label: 'Clear our picks when the show ends', type: 'bool' },
+  { key: 'timing.requestMatchTimeoutS', group: 'Queue', label: 'Seconds to wait for the booth on a miss', type: 'int', min: 10, max: 600 },
+  { key: 'timing.jitLeadS', group: 'Queue', label: 'Hold the next slot until this many seconds remain', type: 'int', min: 30, max: 600, help: 'Only used when moving requests ahead is off.' },
+
+  // Lidarr
+  { key: 'librarian.mode', group: 'Lidarr', label: 'Library gaps', type: 'enum', options: ['off', 'suggest', 'add'], help: 'Suggest only logs missing artists; add puts the closest one in Lidarr with one album.' },
+  { key: 'librarian.albumPick', group: 'Lidarr', label: 'Album to add', type: 'enum', options: ['popular', 'newest'] },
+  { key: 'librarian.peersPerRequest', group: 'Lidarr', label: 'Artists added per request', type: 'int', min: 0, max: 3 },
+  { key: 'librarian.maxPerDay', group: 'Lidarr', label: 'Artists added per 24 hours', type: 'int', min: 0, max: 20 },
+
+  // Report
+  { key: 'report.to', group: 'Daily report', label: 'Send to', type: 'text', help: 'Comma-separated addresses.' },
+  { key: 'report.time', group: 'Daily report', label: 'Send at (24-hour time)', type: 'time' },
+  { key: 'report.hours', group: 'Daily report', label: 'Hours covered', type: 'int', min: 1, max: 168 },
+  { key: 'report.skipEmpty', group: 'Daily report', label: 'Skip days with no requests', type: 'bool' },
+];
+
+const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
+const set = (obj, path, v) => {
+  const ks = path.split('.');
+  const last = ks.pop();
+  ks.reduce((o, k) => o[k], obj)[last] = v;
+};
+
+export class Settings {
+  constructor(cfg, dataDir) {
+    this.cfg = cfg;
+    this.file = join(dataDir, 'settings.json');
+    this.defaults = Object.fromEntries(TUNABLES.map((t) => [t.key, structuredClone(get(cfg, t.key))]));
+    this.overrides = {};
+    try {
+      this.overrides = JSON.parse(readFileSync(this.file, 'utf8'));
+    } catch {}
+    for (const [k, v] of Object.entries(this.overrides)) {
+      const t = TUNABLES.find((x) => x.key === k);
+      if (!t) continue;
+      try {
+        set(cfg, k, coerce(t, v));
+      } catch (e) {
+        log.warn('ignoring saved setting', { key: k, err: e.message });
+      }
+    }
+  }
+
+  describe() {
+    return TUNABLES.map((t) => ({
+      ...t,
+      value: get(this.cfg, t.key),
+      default: this.defaults[t.key],
+      overridden: Object.hasOwn(this.overrides, t.key),
+    }));
+  }
+
+  // Validate everything first; apply only if all are valid.
+  update(changes) {
+    const next = {};
+    for (const [k, v] of Object.entries(changes || {})) {
+      const t = TUNABLES.find((x) => x.key === k);
+      if (!t) throw Object.assign(new Error(`unknown setting ${k}`), { status: 400 });
+      next[k] = v === null ? null : coerce(t, v);
+    }
+    for (const [k, v] of Object.entries(next)) {
+      if (v === null) {
+        delete this.overrides[k];
+        set(this.cfg, k, structuredClone(this.defaults[k]));
+      } else {
+        this.overrides[k] = v;
+        set(this.cfg, k, v);
+      }
+    }
+    const tmp = this.file + '.tmp';
+    writeFileSync(tmp, JSON.stringify(this.overrides, null, 2));
+    renameSync(tmp, this.file);
+    log.info('settings changed', { keys: Object.keys(next) });
+    return this.describe();
+  }
+}
+
+export function coerce(t, v) {
+  const bad = (why) => {
+    throw Object.assign(new Error(`${t.label}: ${why}`), { status: 400 });
+  };
+  switch (t.type) {
+    case 'bool':
+      if (typeof v === 'boolean') return v;
+      if (v === 'true' || v === 'false') return v === 'true';
+      return bad('must be on or off');
+    case 'int':
+    case 'number': {
+      const n = Number(v);
+      if (!Number.isFinite(n)) bad('must be a number');
+      if (t.type === 'int' && !Number.isInteger(n)) bad('must be a whole number');
+      if (t.min != null && n < t.min) bad(`must be at least ${t.min}`);
+      if (t.max != null && n > t.max) bad(`must be at most ${t.max}`);
+      return n;
+    }
+    case 'list': {
+      const arr = (Array.isArray(v) ? v : String(v).split(',')).map((x) => Number(String(x).trim()));
+      if (!arr.length || arr.some((n) => !Number.isFinite(n))) bad('must be numbers separated by commas');
+      if (arr.some((n) => n < t.min || n > t.max)) bad(`each must be between ${t.min} and ${t.max}`);
+      return [...new Set(arr)].sort((a, b) => a - b);
+    }
+    case 'enum':
+      if (!t.options.includes(v)) bad(`must be one of ${t.options.join(', ')}`);
+      return v;
+    case 'time':
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) bad('must be HH:MM, e.g. 07:30');
+      return String(v);
+    case 'text': {
+      const s = String(v).trim();
+      if (!s) bad('can’t be empty');
+      if (s.length > 200) bad('is too long');
+      return s;
+    }
+    default:
+      return bad('unsupported type');
+  }
+}

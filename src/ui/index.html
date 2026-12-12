@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request Radio · SUB/WAVE</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --page: #E6E2D9;
+    --paper: #F6F3EC;
+    --paper-2: #EEEAE2;
+    --ink: #151515;
+    --muted: #75706A;
+    --rule: #D9D3C8;
+    --red: #E2363C;
+    --red-soft: #F3D3D0;
+    --green: #2F7D4F;
+    --sans: "Archivo", "Helvetica Neue", Arial, system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+    --border: 1.5px solid var(--ink);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--page);
+    background-image: radial-gradient(rgba(0,0,0,.05) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: var(--ink);
+    font: 15px/1.5 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .caps { text-transform: uppercase; letter-spacing: .18em; font-size: 12px; font-weight: 600; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
+  [hidden] { display: none !important; }
+
+  /* ---------- top bar (SUB/WAVE breadcrumb) ---------- */
+  .topbar {
+    display: flex; align-items: center; gap: 18px;
+    padding: 14px 28px; border-bottom: var(--border); background: var(--paper);
+    position: sticky; top: 0; z-index: 5;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: .14em; }
+  .brand svg { width: 22px; height: 22px; }
+  .crumbs { color: var(--muted); padding-left: 18px; border-left: var(--border); }
+  .crumbs b { color: var(--ink); }
+  .topbar .spacer { flex: 1; }
+  .onair { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--rule); }
+  .dot.live { background: var(--red); box-shadow: 0 0 0 4px var(--red-soft); }
+  .badge { border: var(--border); padding: 2px 8px; }
+  .badge.red { border-color: var(--red); color: var(--red); }
+  .link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+  main { max-width: 1320px; margin: 0 auto; padding: 26px 28px 80px; }
+
+  /* ---------- panels ---------- */
+  .panel { background: var(--paper); border: var(--border); }
+  .panel + .panel, .grid + .panel, .panel + .grid { margin-top: 26px; }
+  .panel-head { display: flex; align-items: baseline; gap: 16px; padding: 16px 22px; border-bottom: var(--border); }
+  .panel-head h2 { margin: 0; font-size: 13px; letter-spacing: .22em; text-transform: uppercase; font-weight: 800; }
+  .panel-head .sub { color: var(--muted); }
+  .panel-head .right { margin-left: auto; }
+  .panel-body { padding: 20px 22px; }
+
+  /* ---------- tabs (Connect-page style) ---------- */
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border: var(--border); background: var(--paper); margin-bottom: 26px; }
+  .tab {
+    border: 0; border-right: var(--border); background: none; padding: 20px 10px; cursor: pointer;
+    font-weight: 700; letter-spacing: .2em; text-transform: uppercase; font-size: 14px; position: relative;
+  }
+  .tab:last-child { border-right: 0; }
+  .tab[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+  .tab[aria-selected="true"]::before { content: ""; position: absolute; left: 0; right: 0; top: -1.5px; height: 5px; background: var(--red); }
+
+  /* ---------- buttons ---------- */
+  .btn {
+    border: var(--border); background: var(--paper); padding: 10px 16px; cursor: pointer;
+    font-weight: 700; letter-spacing: .14em; text-transform: uppercase; font-size: 13px;
+  }
+  .btn:hover { background: var(--paper-2); }
+  .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+  .btn.primary:hover { filter: brightness(.95); }
+  .btn.dark { background: var(--ink); color: var(--paper); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=text], input[type=password], input[type=number], input[type=time], select {
+    border: var(--border); background: #fff; padding: 10px 12px; border-radius: 0; min-width: 0;
+  }
+
+  /* ---------- hero: what the show is built around ---------- */
+  .hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .hero-main { padding: 26px 28px; border-right: var(--border); }
+  .hero-title { margin: 6px 0 10px; font-size: clamp(34px, 4.6vw, 60px); line-height: 1.02; font-weight: 800; letter-spacing: -.02em; word-break: break-word; }
+  .hero-title.idle { color: var(--muted); font-weight: 700; }
+  .hero-meta { color: var(--muted); }
+  .hero-side { padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hero-main { display: flex; flex-direction: column; }
+  .seed-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 22px; }
+  .seed-form input { flex: 1 1 220px; }
+  .clear-row { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--rule); display: grid; gap: 8px; justify-items: start; }
+  .hint { color: var(--muted); font-size: 13px; }
+
+  /* ---------- gauges row ---------- */
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); border: var(--border); background: var(--paper); }
+  .cell { padding: 16px 20px 18px; border-right: 1px solid var(--rule); min-height: 168px; display: flex; flex-direction: column; }
+  .cell:last-child { border-right: 0; }
+  .cell-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .cell-head .n { color: var(--muted); margin-right: 8px; }
+  .cell .big { font-size: 44px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+  .cell .big.red { color: var(--red); }
+  .cell .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+  .gauge { width: 150px; height: 82px; align-self: center; margin: 4px 0 2px; }
+
+  /* ---------- queue ---------- */
+  .two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 26px; margin-top: 26px; }
+  .two .panel { margin-top: 0; }
+  .q-row { display: grid; grid-template-columns: 18px 1fr auto; gap: 12px; padding: 12px 0; border-bottom: 1px dashed var(--rule); align-items: start; }
+  .q-row:last-child { border-bottom: 0; }
+  .sq { width: 14px; height: 14px; border: var(--border); margin-top: 4px; }
+  .sq.sidecar { background: var(--red); border-color: var(--red); }
+  .sq.request { background: var(--ink); }
+  .q-title { font-weight: 600; }
+  .q-title .by-artist { font-weight: 400; color: var(--muted); }
+  .tag { display: inline-block; margin-top: 2px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; font-weight: 700; color: var(--red); }
+  .tag.station { color: var(--muted); }
+  .tag.request { color: var(--ink); }
+  .q-time { text-align: right; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .progress { height: 4px; background: var(--rule); margin-top: 8px; }
+  .progress > i { display: block; height: 100%; background: var(--red); width: 0; transition: width 1s linear; }
+  .now-label { color: var(--red); }
+
+  /* ---------- activity feed ---------- */
+  .feed { max-height: 520px; overflow-y: auto; font-size: 14px; }
+  .ev { display: grid; grid-template-columns: 64px 22px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--paper-2); }
+  .ev time { color: var(--muted); font-family: var(--mono); font-size: 12px; padding-top: 2px; }
+  .ev .ico { text-align: center; }
+  .ev.warn .txt { color: var(--red); }
+  .ev .why { color: var(--muted); }
+  .empty { color: var(--muted); padding: 18px 0; }
+
+  /* ---------- settings ---------- */
+  .set-group + .set-group { margin-top: 26px; }
+  .set-row { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 10px 24px; padding: 14px 0; border-bottom: 1px solid var(--rule); align-items: start; }
+  .set-row:last-child { border-bottom: 0; }
+  .set-row label { font-weight: 600; }
+  .set-row .help { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .set-row .ctl { display: flex; flex-direction: column; gap: 6px; }
+  .set-row .ctl input, .set-row .ctl select { width: 100%; }
+  .set-row .def { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .set-row.dirty label::after { content: "  ·  unsaved"; color: var(--red); font-weight: 600; }
+  .toggle { display: inline-flex; border: var(--border); width: fit-content; }
+  .toggle button { border: 0; background: none; padding: 8px 16px; cursor: pointer; font-weight: 700; letter-spacing: .12em; font-size: 12px; text-transform: uppercase; }
+  .toggle button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .savebar {
+    position: sticky; bottom: 0; margin-top: 26px; background: var(--paper); border: var(--border);
+    display: flex; align-items: center; gap: 14px; padding: 14px 22px;
+  }
+  .savebar .spacer { flex: 1; }
+
+  /* ---------- tools ---------- */
+  .tool-form { display: flex; gap: 8px; max-width: 560px; }
+  .tool-form input { flex: 1; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 16px; }
+  th { text-align: left; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding: 8px 10px 8px 0; border-bottom: var(--border); }
+  td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  td.ok { color: var(--green); font-weight: 700; }
+  td.no { color: var(--muted); }
+  .bar { position: relative; height: 8px; background: var(--paper-2); width: 140px; margin-top: 6px; }
+  .bar > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); }
+  .bar > b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--red); }
+  .chips span { display: inline-block; border: 1px solid var(--rule); padding: 0 6px; margin: 0 4px 4px 0; font-size: 12px; }
+  .report-frame { width: 100%; height: 640px; border: 1px solid var(--rule); background: #fff; margin-top: 16px; }
+
+  /* ---------- toast + login ---------- */
+  .toast {
+    position: fixed; right: 24px; bottom: 24px; background: var(--ink); color: var(--paper);
+    padding: 12px 16px; max-width: 420px; z-index: 20; border-left: 5px solid var(--red);
+  }
+  .toast.ok { border-left-color: var(--green); }
+  .login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  .login .panel { width: min(420px, 100%); }
+  .login form { display: grid; gap: 12px; }
+  .err { color: var(--red); min-height: 1.5em; }
+
+  @media (max-width: 1000px) {
+    .hero, .two { grid-template-columns: minmax(0, 1fr); }
+    .hero-main { border-right: 0; border-bottom: var(--border); }
+    .grid { grid-template-columns: repeat(2, 1fr); }
+    .cell:nth-child(2) { border-right: 0; }
+    .cell:nth-child(-n+2) { border-bottom: 1px solid var(--rule); }
+    .set-row { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    main { padding: 18px 14px 60px; }
+    .topbar { padding: 12px 14px; gap: 10px; flex-wrap: wrap; }
+    .crumbs { display: none; }
+    .tab { padding: 14px 4px; letter-spacing: .1em; font-size: 12px; }
+    .grid { grid-template-columns: 1fr; }
+    .cell { border-right: 0; border-bottom: 1px solid var(--rule); }
+  }
+  @media (prefers-reduced-motion: reduce) { .progress > i { transition: none; } }
+</style>
+</head>
+<body>
+
+<!-- ======================= sign in ======================= -->
+<div class="login" id="login" hidden>
+  <div class="panel">
+    <div class="panel-head"><h2>Request Radio</h2><span class="sub">SUB/WAVE sidecar</span></div>
+    <div class="panel-body">
+      <form id="login-form">
+        <label for="pw" class="caps">Password</label>
+        <input id="pw" type="password" autocomplete="current-password" required>
+        <div class="err" id="login-err" role="alert"></div>
+        <button class="btn primary" type="submit">Sign in</button>
+      </form>
+      <p class="hint" id="login-unconfigured" hidden>The web UI is off until you set <span class="mono">UI_PASSWORD</span> in the sidecar’s <span class="mono">.env</span> and recreate the container.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= app ======================= -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="12" y1="2" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="2" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="22" y2="12"/>
+        <line x1="4.9" y1="4.9" x2="8.5" y2="8.5"/><line x1="15.5" y1="15.5" x2="19.1" y2="19.1"/><line x1="4.9" y1="19.1" x2="8.5" y2="15.5"/><line x1="15.5" y1="8.5" x2="19.1" y2="4.9"/></g>
+        <circle cx="12" cy="12" r="2.4" fill="#E2363C"/></svg>
+      SUB / WAVE
+    </div>
+    <div class="crumbs caps">Request Radio / <b id="crumb">Live</b></div>
+    <div class="spacer"></div>
+    <span class="badge red caps" id="dry" hidden>Dry run</span>
+    <div class="onair"><span class="dot" id="onair-dot"></span><span id="onair-text" class="caps">Off air</span></div>
+    <button class="link" id="logout">Sign out</button>
+  </header>
+
+  <main>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="live">Live</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="settings">Settings</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="tools">Tools</button>
+    </div>
+
+    <!-- ===== LIVE ===== -->
+    <section id="tab-live">
+      <div class="panel hero">
+        <div class="hero-main">
+          <div class="caps muted" id="hero-label">Now built around</div>
+          <h1 class="hero-title" id="hero-title">—</h1>
+          <div class="hero-meta" id="hero-meta"></div>
+          <form class="seed-form" id="seed-form">
+            <input type="text" id="seed-input" placeholder="An artist, or “Song by Artist”" aria-label="Artist or song to build the show around">
+            <button class="btn primary" type="submit">Start run</button>
+          </form>
+          <div class="hint" style="margin-top:8px">Starts a new run as if a listener had asked, without going through the booth. The DJ announces it.</div>
+        </div>
+        <div class="hero-side">
+          <div>
+            <div class="caps muted" style="margin-bottom:8px">Steer the run</div>
+            <div class="controls" id="controls-artist">
+              <button class="btn" data-steer="more">More of them</button>
+              <button class="btn" data-steer="less">Mix it up</button>
+              <button class="btn" data-steer="just">Only them</button>
+              <button class="btn" data-steer="like-this">More like this track</button>
+            </div>
+            <div class="controls" id="controls-song" hidden>
+              <button class="btn" data-steer="closer">Closer to that sound</button>
+              <button class="btn" data-steer="looser">Wider</button>
+              <button class="btn" data-steer="like-this">More like this track</button>
+            </div>
+          </div>
+          <div class="clear-row">
+            <button class="btn" id="clear-btn">Clear run</button>
+            <div class="hint">Removes our queued picks. The station’s own picker takes over until the next request.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top:26px">
+        <div class="cell">
+          <div class="cell-head"><span class="caps"><span class="n">01</span>Artist share</span><span class="caps muted" id="share-mode"></span></div>
+          <svg class="gauge" id="g-share" viewBox="0 0 150 82" aria-hidden="true"></svg>
+          <div class="foot"><span class="big" id="share-val">—</span><span class="caps muted" id="share-foot"></span></div>
+        </div>
+        <div class="cell">
+          <div class="cell-head"><span class="caps"><span class="n">02</span>Since last request</span></div>
+          <svg class="gauge" id="g-quiet" viewBox="0 0 150 82" aria-hidden="true"></svg>
+          <div class="foot"><span class="big" id="quiet-val">—</span><span class="caps muted" id="quiet-foot">tracks</span></div>
+        </div>
+        <div class="cell">
+          <div class="cell-head"><span class="caps"><span class="n">03</span>Lidarr today</span><span class="caps muted" id="lidarr-mode"></span></div>
+          <svg class="gauge" id="g-lidarr" viewBox="0 0 150 82" aria-hidden="true"></svg>
+          <div class="foot"><span class="big" id="lidarr-val">—</span><span class="caps muted" id="lidarr-foot"></span></div>
+        </div>
+        <div class="cell">
+          <div class="cell-head"><span class="caps"><span class="n">04</span>On air</span></div>
+          <div style="margin:18px 0 6px; display:flex; gap:14px; align-items:center">
+            <span class="dot" id="cell-dot" style="width:34px;height:34px"></span>
+            <div style="min-width:0"><div style="font-weight:800;font-size:22px;line-height:1.15" id="cell-show">—</div><div class="muted" id="host" style="font-size:13px"></div><div class="caps muted" id="cell-sub" style="font-size:11px;margin-top:2px"></div></div>
+          </div>
+          <div class="foot"><span class="caps muted">Requests move ahead</span><span class="caps" id="promote">—</span></div>
+        </div>
+      </div>
+
+      <div class="two">
+        <div class="panel">
+          <div class="panel-head"><h2>Queue</h2><span class="sub caps" id="q-count"></span>
+            <span class="right caps muted" style="display:flex;gap:14px">
+              <span><span class="sq sidecar" style="display:inline-block;vertical-align:-2px;margin-right:6px"></span>Sidecar</span>
+              <span><span class="sq request" style="display:inline-block;vertical-align:-2px;margin-right:6px"></span>Request</span>
+              <span><span class="sq" style="display:inline-block;vertical-align:-2px;margin-right:6px"></span>Station</span>
+            </span></div>
+          <div class="panel-body" id="queue"><div class="empty">Loading…</div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Activity</h2><span class="sub caps" id="feed-status">Connecting</span></div>
+          <div class="panel-body feed" id="feed"><div class="empty">Nothing yet. Requests, picks and Lidarr adds appear here as they happen.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SETTINGS ===== -->
+    <section id="tab-settings" hidden>
+      <div id="settings"></div>
+      <div class="savebar">
+        <span id="save-status" class="muted">Changes apply as soon as you save. No restart needed.</span>
+        <span class="spacer"></span>
+        <button class="btn" id="discard" disabled>Discard</button>
+        <button class="btn primary" id="save" disabled>Save changes</button>
+      </div>
+    </section>
+
+    <!-- ===== TOOLS ===== -->
+    <section id="tab-tools" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2>SUB/WAVE library</h2><span class="sub">Files SUB/WAVE found changed since it analysed them</span>
+          <span class="right"><button class="btn" id="health-refresh">Check now</button></span></div>
+        <div class="panel-body" id="health-out"><div class="empty">Checking…</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Similar artists</h2><span class="sub">How artist radio would rank similar artists</span></div>
+        <div class="panel-body">
+          <form class="tool-form" id="cand-form"><input type="text" id="cand-input" placeholder="Artist in your library" aria-label="Artist"><button class="btn dark">Show</button></form>
+          <div id="cand-out"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Library gaps</h2><span class="sub">Close relatives you don’t own, and what Lidarr would get</span></div>
+        <div class="panel-body">
+          <form class="tool-form" id="gaps-form"><input type="text" id="gaps-input" placeholder="Any artist" aria-label="Artist"><button class="btn dark">Check</button></form>
+          <div id="gaps-out"></div>
+          <h3 class="caps" style="margin:28px 0 0">Lidarr limit</h3>
+          <div id="quota-out"></div>
+          <h3 class="caps" style="margin:28px 0 0">Recent Lidarr activity</h3>
+          <div id="attempts-out"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Daily report</h2><span class="sub" id="report-sub"></span>
+          <span class="right" style="display:flex;gap:8px"><button class="btn" id="report-refresh">Refresh</button><button class="btn primary" id="report-send">Send now</button></span></div>
+        <div class="panel-body"><iframe class="report-frame" id="report-frame" title="Daily report preview" sandbox=""></iframe></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const hhmmss = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+async function api(path, opts = {}) {
+  const res = await fetch('/ui/api' + path, {
+    method: opts.method || 'GET',
+    headers: { 'content-type': 'application/json', 'x-srr': '1' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    credentials: 'same-origin',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/login') { showLogin(); throw new Error('Signed out'); }
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, ok = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast' + (ok ? ' ok' : '');
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 4200);
+}
+
+// ---------- gauges (SUB/WAVE-style needle) ----------
+function gauge(svg, frac, { redFrom = 0.75 } = {}) {
+  const cx = 75, cy = 74, r = 60;
+  const pt = (f, rr) => [cx - rr * Math.cos(Math.PI * f), cy - rr * Math.sin(Math.PI * f)];
+  let ticks = '';
+  for (let i = 0; i <= 10; i++) {
+    const [x1, y1] = pt(i / 10, r - (i % 5 ? 6 : 10));
+    const [x2, y2] = pt(i / 10, r);
+    ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#9A948B" stroke-width="${i % 5 ? 1.5 : 2.5}"/>`;
+  }
+  const [ax, ay] = pt(0, r), [bx, by] = pt(1, r), [rx, ry] = pt(redFrom, r);
+  const f = Math.max(0, Math.min(1, frac ?? 0));
+  const [nx, ny] = pt(f, r - 14);
+  svg.innerHTML =
+    `<path d="M${ax} ${ay} A${r} ${r} 0 0 1 ${bx} ${by}" fill="none" stroke="#C9C3B8" stroke-width="2"/>` +
+    (redFrom < 1 ? `<path d="M${rx} ${ry} A${r} ${r} 0 0 1 ${bx} ${by}" fill="none" stroke="#E2363C" stroke-width="3"/>` : '') +
+    ticks +
+    (frac == null ? '' : `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#151515" stroke-width="3" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="#151515"/>`);
+}
+
+// ---------- auth ----------
+function showLogin(unconfigured = false) {
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+  $('#login-form').hidden = unconfigured;
+  $('#login-unconfigured').hidden = !unconfigured;
+  if (!unconfigured) $('#pw').focus();
+}
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#login-err').textContent = '';
+  try {
+    await api('/login', { method: 'POST', body: { password: $('#pw').value } });
+    $('#pw').value = '';
+    start();
+  } catch (err) { $('#login-err').textContent = err.message; }
+});
+$('#logout').addEventListener('click', async () => { await api('/logout', { method: 'POST' }).catch(() => {}); location.reload(); });
+
+// ---------- tabs ----------
+function selectTab(name) {
+  $$('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+  ['live', 'settings', 'tools'].forEach((n) => ($('#tab-' + n).hidden = n !== name));
+  $('#crumb').textContent = name[0].toUpperCase() + name.slice(1);
+  history.replaceState(null, '', '#' + name);
+  if (name === 'settings') loadSettings();
+  if (name === 'tools') { loadHealth(); loadQuota(); loadReport(); }
+}
+$$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
+
+// ---------- live ----------
+let last = null;
+async function refresh() {
+  try {
+    last = await api('/state');
+    renderState(last);
+  } catch (e) { if (e.message !== 'Signed out') $('#queue').innerHTML = `<div class="empty">Couldn’t reach SUB/WAVE: ${esc(e.message)}</div>`; }
+}
+
+function renderState(s) {
+  const st = s.status;
+  const on = st.showActive;
+  $('#dry').hidden = !s.dryRun;
+  $('#onair-dot').classList.toggle('live', on);
+  $('#onair-text').textContent = on ? 'Request Radio on air' : (s.show ? `Off air · ${s.show} on` : 'Off air');
+
+  // hero
+  const title = $('#hero-title');
+  if (!on) {
+    title.textContent = 'Request Radio is off air';
+    title.className = 'hero-title idle';
+    $('#hero-label').textContent = 'Waiting for the show';
+    $('#hero-meta').textContent = s.show ? `${s.show} is on now. The sidecar wakes up when Request Radio starts.` : 'The sidecar wakes up when Request Radio starts.';
+  } else if (!st.seed) {
+    title.textContent = 'Open for requests';
+    title.className = 'hero-title idle';
+    $('#hero-label').textContent = 'Now built around';
+    $('#hero-meta').textContent = 'The station’s own picks are playing until someone asks for an artist or a song.';
+  } else {
+    title.textContent = st.label;
+    title.className = 'hero-title';
+    $('#hero-label').textContent = 'Now built around';
+    const bits = [];
+    bits.push(st.seed.requestedBy ? `Requested by ${st.seed.requestedBy}` : 'Started from this page');
+    bits.push(st.tracksSinceSeed ? `${st.tracksSinceSeed} track${st.tracksSinceSeed === 1 ? '' : 's'} played since` : 'first track coming up');
+    if (st.pendingRequests) bits.push(`${st.pendingRequests} request${st.pendingRequests > 1 ? 's' : ''} waiting on the booth`);
+    $('#hero-meta').textContent = bits.join(' · ');
+  }
+  const song = st.mode === 'song';
+  $('#controls-artist').hidden = song;
+  $('#controls-song').hidden = !song;
+  $$('[data-steer]').forEach((b) => (b.disabled = !on || (!st.seed && b.dataset.steer !== 'like-this')));
+  $('#seed-form button').disabled = !on;
+  $('#clear-btn').disabled = !on || !st.seed;
+
+  // cells
+  if (st.mode === 'artist') {
+    gauge($('#g-share'), st.artistShare, { redFrom: 0.99 });
+    $('#share-val').textContent = Math.round(st.artistShare * 100) + '%';
+    $('#share-foot').textContent = st.artistShare >= 1 ? 'only them' : `≈ 1 in ${Math.round(1 / st.artistShare)}`;
+    $('#share-mode').textContent = 'artist radio';
+  } else if (song) {
+    gauge($('#g-share'), null);
+    $('#share-val').textContent = st.songCloseness;
+    $('#share-foot').textContent = 'closest sound-alikes';
+    $('#share-mode').textContent = 'song radio';
+  } else {
+    gauge($('#g-share'), null);
+    $('#share-val').textContent = '—';
+    $('#share-foot').textContent = on ? 'no run' : '';
+    $('#share-mode').textContent = '';
+  }
+  gauge($('#g-quiet'), Math.min(1, (st.tracksSinceRequest || 0) / 12), { redFrom: 0.5 });
+  $('#quiet-val').textContent = on ? st.tracksSinceRequest : '—';
+  $('#quiet-val').classList.toggle('red', on && st.tracksSinceRequest >= 6);
+
+  const q = s.lidarr;
+  gauge($('#g-lidarr'), q.max ? q.used / q.max : 0, { redFrom: 0.99 });
+  $('#lidarr-val').textContent = `${q.used}/${q.max}`;
+  $('#lidarr-val').classList.toggle('red', q.used >= q.max);
+  $('#lidarr-foot').textContent = q.nextFree ? `next slot ${hhmm(q.nextFree)}` : `${q.max - q.used} left`;
+  $('#lidarr-mode').textContent = q.mode;
+
+  $('#cell-dot').classList.toggle('live', on);
+  $('#cell-show').textContent = s.show || 'Nothing scheduled';
+  $('#cell-sub').textContent = on ? 'sidecar steering' : 'sidecar idle';
+  $('#host').textContent = s.host ? `with ${s.host}` : '';
+  $('#promote').textContent = '…';
+  if (settingsCache) $('#promote').textContent = settingsCache.find((x) => x.key === 'timing.promoteRequests')?.value ? 'On' : 'Off';
+
+  // queue
+  const rows = [];
+  const label = (u) => u.by === 'sidecar' ? '<span class="tag">Sidecar</span>' : u.by === 'request' ? `<span class="tag request">Request · ${esc(u.requestedBy)}</span>` : u.by === 'operator' ? '<span class="tag station">Studio</span>' : '<span class="tag station">Station</span>';
+  if (s.current) {
+    const c = s.current;
+    const elapsed = c.startedAt ? (s.now - Date.parse(c.startedAt)) / 1000 : null;
+    const pct = elapsed != null && c.duration ? Math.min(100, (elapsed / c.duration) * 100) : 0;
+    rows.push(`<div class="q-row"><span class="sq ${c.by === 'sidecar' ? 'sidecar' : c.by === 'request' ? 'request' : ''}"></span>
+      <div><div class="caps now-label" style="font-size:11px">Playing</div><div class="q-title">${esc(c.title)} <span class="by-artist">— ${esc(c.artist)}</span></div>${label(c)}
+      <div class="progress"><i style="width:${pct}%"></i></div></div>
+      <div class="q-time mono">${elapsed != null && c.duration ? `${mmss(elapsed)} / ${mmss(c.duration)}` : ''}</div></div>`);
+  }
+  for (const u of s.upcoming) {
+    rows.push(`<div class="q-row"><span class="sq ${u.by === 'sidecar' ? 'sidecar' : u.by === 'request' ? 'request' : ''}"></span>
+      <div><div class="q-title">${esc(u.title)} <span class="by-artist">— ${esc(u.artist)}</span></div>${label(u)}</div>
+      <div class="q-time mono">${u.airsAt ? hhmm(u.airsAt) : ''}${u.duration ? ` · ${mmss(u.duration)}` : ''}</div></div>`);
+  }
+  $('#q-count').textContent = `${s.upcoming.length} upcoming`;
+  $('#queue').innerHTML = rows.join('') || '<div class="empty">The queue is empty.</div>';
+}
+
+// steering
+$$('[data-steer]').forEach((b) => b.addEventListener('click', async () => {
+  b.disabled = true;
+  try { await api('/steer', { method: 'POST', body: { adjust: b.dataset.steer } }); toast('Done. The DJ will mention it at the next track.', true); refresh(); }
+  catch (e) { toast(e.message); }
+  finally { b.disabled = false; }
+}));
+$('#seed-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('#seed-input').value.trim();
+  if (!text) return toast('Type an artist or a song first.');
+  try { await api('/seed', { method: 'POST', body: { text } }); $('#seed-input').value = ''; toast(`Starting a run from “${text}”.`, true); setTimeout(refresh, 800); }
+  catch (err) { toast(err.message); }
+});
+$('#clear-btn').addEventListener('click', async () => {
+  if (!confirm('Clear the run? Our queued picks are removed and the station’s picker takes over until the next request.')) return;
+  try { await api('/clear', { method: 'POST' }); toast('Run cleared.', true); refresh(); } catch (e) { toast(e.message); }
+});
+
+// ---------- activity feed (server-sent events) ----------
+const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a request': '⇡', lidarr: '＋', 'library gaps': '…', 'show started': '■', 'show ended': '■', 'removed our pick': '✂', 'report emailed': '✉', 'run cleared': '✕', 'settings changed': '⚙' };
+function describe(e) {
+  switch (e.msg) {
+    case 'queued': return `Queued <b>${esc(e.artist)}</b> – ${esc(e.title)} <span class="why">(${esc(e.source)})</span>`;
+    case 'request': return `<b>${esc(e.who || 'Someone')}</b> asked: “${esc(e.text)}” <span class="why">→ ${esc(e.intent?.kind)}${e.intent?.adjust ? '/' + esc(e.intent.adjust) : ''}</span>`;
+    case 'seed': return `Now <b>${esc(e.seed?.mode === 'song' ? `“${e.seed.title}” by ${e.seed.artist}` : e.seed?.artist)} radio</b>${e.share ? ` <span class="why">(${Math.round(e.share * 100)}% share)</span>` : ''}`;
+    case 'made room for a request': return `Made room for ${esc(e.for)}: removed ${esc(e.removed)}`;
+    case 'could not move request ahead of our pick': return `Couldn’t move the request ahead of ${esc(e.pick)} <span class="why">(${esc(e.reason)})</span>`;
+    case 'lidarr': return `Lidarr: <b>${esc(e.artist)}</b> → ${esc(e.result)}${e.album ? `: “${esc(e.album)}”` : ''}${e.retry ? ' <span class="why">(retry)</span>' : ''}`;
+    case 'library gaps': return `Missing near ${esc(e.seed)}: <span class="why">${esc((e.missing || []).join(', '))}</span>`;
+    case 'show started': case 'show ended': return `${e.msg === 'show started' ? 'Show started' : 'Show ended'} <span class="why">${esc(e.show?.name || '')}</span>`;
+    case 'removed our pick': return `Removed ${esc(e.track)} <span class="why">(${esc(e.why)})</span>`;
+    case 'settings changed': return `Settings changed <span class="why">${esc((e.keys || []).join(', '))}</span>`;
+    default: return esc(e.msg) + (e.err ? ` <span class="why">${esc(e.err)}</span>` : '');
+  }
+}
+let es;
+function connectFeed() {
+  if (es) es.close();
+  es = new EventSource('/ui/api/events');
+  es.onopen = () => ($('#feed-status').textContent = 'Live');
+  es.onerror = () => ($('#feed-status').textContent = 'Reconnecting…');
+  es.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    if (/^web UI (request|login)/.test(e.msg)) return;
+    const feed = $('#feed');
+    if (feed.querySelector('.empty')) feed.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'ev' + (e.level === 'warn' || e.level === 'error' ? ' warn' : '');
+    row.innerHTML = `<time>${hhmmss(e.t)}</time><span class="ico">${ICON[e.msg] || '·'}</span><span class="txt">${describe(e)}</span>`;
+    feed.prepend(row);
+    while (feed.children.length > 300) feed.lastChild.remove();
+    if (['queued', 'seed', 'made room for a request', 'show started', 'show ended', 'run cleared'].includes(e.msg)) refreshSoon();
+  };
+}
+let soon;
+const refreshSoon = () => { clearTimeout(soon); soon = setTimeout(refresh, 700); };
+
+// ---------- settings ----------
+let settingsCache = null;
+const pending = {};
+async function loadSettings() {
+  const { settings } = await api('/settings');
+  settingsCache = settings;
+  renderSettings();
+}
+function fmt(v) { return Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'On' : 'Off') : String(v); }
+function renderSettings() {
+  const groups = {};
+  for (const t of settingsCache) (groups[t.group] ||= []).push(t);
+  $('#settings').innerHTML = Object.entries(groups).map(([g, items]) => `
+    <div class="panel set-group"><div class="panel-head"><h2>${esc(g)}</h2></div><div class="panel-body">
+      ${items.map((t) => {
+        const v = Object.hasOwn(pending, t.key) ? pending[t.key] : t.value;
+        const id = 'set-' + t.key.replace(/\W/g, '-');
+        let ctl;
+        if (t.type === 'bool') ctl = `<div class="toggle" role="group" aria-label="${esc(t.label)}"><button type="button" data-k="${t.key}" data-v="true" aria-pressed="${v === true}">On</button><button type="button" data-k="${t.key}" data-v="false" aria-pressed="${v === false}">Off</button></div>`;
+        else if (t.type === 'enum') ctl = `<select id="${id}" data-k="${t.key}">${t.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+        else if (t.type === 'int' || t.type === 'number') ctl = `<input id="${id}" type="number" data-k="${t.key}" value="${esc(v)}" ${t.min != null ? `min="${t.min}"` : ''} ${t.max != null ? `max="${t.max}"` : ''} step="${t.step || 1}">`;
+        else if (t.type === 'time') ctl = `<input id="${id}" type="time" data-k="${t.key}" value="${esc(v)}">`;
+        else ctl = `<input id="${id}" type="text" data-k="${t.key}" value="${esc(fmt(v))}">`;
+        return `<div class="set-row ${Object.hasOwn(pending, t.key) ? 'dirty' : ''}">
+          <div><label for="${id}">${esc(t.label)}</label>${t.help ? `<div class="help">${esc(t.help)}</div>` : ''}</div>
+          <div class="ctl">${ctl}<div class="def"><span>Default: ${esc(fmt(t.default))}</span>${t.overridden ? `<button class="link" data-reset="${t.key}">Use default</button>` : ''}</div></div></div>`;
+      }).join('')}
+    </div></div>`).join('');
+  const dirty = Object.keys(pending).length;
+  $('#save').disabled = !dirty;
+  $('#discard').disabled = !dirty;
+  $('#save-status').textContent = dirty ? `${dirty} unsaved change${dirty > 1 ? 's' : ''}` : 'Changes apply as soon as you save. No restart needed.';
+}
+$('#settings').addEventListener('input', (e) => {
+  const k = e.target.dataset.k;
+  if (!k) return;
+  pending[k] = e.target.value;
+  e.target.closest('.set-row').classList.add('dirty');
+  const dirty = Object.keys(pending).length;
+  $('#save').disabled = $('#discard').disabled = false;
+  $('#save-status').textContent = `${dirty} unsaved change${dirty > 1 ? 's' : ''}`;
+});
+$('#settings').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.k) { pending[b.dataset.k] = b.dataset.v === 'true'; renderSettings(); }
+  if (b.dataset.reset) {
+    try { const { settings } = await api('/settings', { method: 'PUT', body: { changes: { [b.dataset.reset]: null } } }); settingsCache = settings; delete pending[b.dataset.reset]; renderSettings(); toast('Back to the default.', true); }
+    catch (err) { toast(err.message); }
+  }
+});
+$('#discard').addEventListener('click', () => { for (const k of Object.keys(pending)) delete pending[k]; renderSettings(); });
+$('#save').addEventListener('click', async () => {
+  try {
+    const { settings } = await api('/settings', { method: 'PUT', body: { changes: pending } });
+    settingsCache = settings;
+    for (const k of Object.keys(pending)) delete pending[k];
+    renderSettings();
+    toast('Saved. Changes are live.', true);
+  } catch (err) { toast(err.message); }
+});
+
+// ---------- tools ----------
+$('#cand-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const a = $('#cand-input').value.trim();
+  if (!a) return;
+  $('#cand-out').innerHTML = '<div class="empty">Scoring… this can take a few seconds.</div>';
+  try {
+    const r = await api('/candidates?artist=' + encodeURIComponent(a));
+    $('#cand-out').innerHTML = `<p class="muted">Similar artists for <b>${esc(r.artist)}</b>. A non-peer needs a style match of at least <b class="mono">${r.minGenre}</b> (red mark). Peers (close relatives on Deezer that you own) always qualify.</p>
+      <table><thead><tr><th></th><th>Artist</th><th>Style match</th><th>Score</th><th>Found by</th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td class="${x.accepted ? 'ok' : 'no'}">${x.accepted ? '✓' : '✗'}</td><td>${esc(x.artist)}${x.reason ? `<div class="hint">${esc(x.reason)}</div>` : ''}</td>
+        <td><span class="mono">${x.genre.toFixed(2)}</span><div class="bar"><i style="width:${Math.min(100, x.genre * 100)}%"></i><b style="left:${Math.min(100, r.minGenre * 100)}%"></b></div></td>
+        <td class="mono">${x.best.toFixed(2)}</td><td class="chips">${x.via.split('+').map((v) => `<span>${esc(v)}</span>`).join('')}</td></tr>`).join('')}
+      </tbody></table>`;
+  } catch (err) { $('#cand-out').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+});
+
+$('#gaps-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const a = $('#gaps-input').value.trim();
+  if (!a) return;
+  $('#gaps-out').innerHTML = '<div class="empty">Checking Deezer, Navidrome and Lidarr…</div>';
+  try {
+    const r = await api('/gaps?artist=' + encodeURIComponent(a));
+    $('#gaps-out').innerHTML = r.missing.length
+      ? `<p>Missing close relatives of <b>${esc(r.artist)}</b>, closest first:</p><p class="chips">${r.missing.map((m) => `<span>${esc(m)}</span>`).join('')}</p>
+         <p class="muted">${r.mode === 'add' ? (r.wouldAdd.length ? `Next request would add <b>${esc(r.wouldAdd.join(', '))}</b> to Lidarr (${r.addsToday} of ${r.maxPerDay} used today).` : 'Nothing new to add — everything listed was tried before.') : `Lidarr mode is <b>${esc(r.mode)}</b>, so nothing is added automatically.`}</p>`
+      : `<p class="muted">You already have all of ${esc(r.artist)}’s close relatives, in Navidrome or Lidarr.</p>`;
+  } catch (err) { $('#gaps-out').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+});
+
+async function loadQuota() {
+  try {
+    const q = await api('/lidarr');
+    $('#quota-out').innerHTML = `<p>${q.used} of ${q.max} used in the last 24 hours${q.nextFree ? `; the next slot frees at <b>${hhmm(q.nextFree)}</b>` : `; ${q.max - q.used} available now`}. Mode: <b>${esc(q.mode)}</b>.</p>` +
+      (q.adds.length ? `<table><thead><tr><th>Added</th><th>Artist</th><th>Album</th><th>Why</th><th>Slot frees</th></tr></thead><tbody>${q.adds.map((a) => `<tr><td class="mono">${hhmm(a.at)}</td><td>${esc(a.artist)}</td><td>${esc(a.album || '—')}</td><td>${a.requested ? 'requested' : `related to ${esc(a.for || '?')}`}</td><td class="mono">${hhmm(a.freesAt)}</td></tr>`).join('')}</tbody></table>` : '');
+    const label = { added: 'Added', 'added-no-album': 'Added, album pending', 'not-found': 'No exact match', error: 'Error', pending: 'In progress' };
+    $('#attempts-out').innerHTML = q.recent.length
+      ? `<table><thead><tr><th>When</th><th>Artist</th><th>Result</th><th>Album</th></tr></thead><tbody>${q.recent.map((a) => `<tr><td class="mono">${new Date(a.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</td><td>${esc(a.artist)}</td><td>${esc(label[a.result] || a.result)}${a.err ? ` <span class="muted">${esc(a.err)}</span>` : ''}</td><td>${esc(a.album || '—')}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty">Nothing yet.</div>';
+  } catch (err) { $('#quota-out').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+// ---------- SUB/WAVE library hold ----------
+let healthArm = null; // the answer waiting for its confirming second click
+async function loadHealth() {
+  const out = $('#health-out');
+  const btn = $('#health-refresh');
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  out.style.opacity = '.45';
+  try {
+    const h = await api('/library-health');
+    healthArm = null;
+    const when = (t) => (t ? new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'recently');
+    const running = h.running ? '<p class="muted">A tagging or analysis run is in progress in SUB/WAVE. Answers wait until it finishes.</p>' : '';
+    if (!h.hold) {
+      out.innerHTML = `<p>Nothing waiting. ${h.lastWalk ? `Last library scan ${esc(when(h.lastWalk.at))}: ${h.lastWalk.bySize} changed by size, ${h.lastWalk.byTime} by change time; ${esc(h.lastWalk.outcome)}.` : 'No library scan in SUB/WAVE’s recent run logs.'}</p>${running}
+        <p class="hint">SUB/WAVE re-analyses small batches of changed files by itself. It only asks when more than 200 change at once.</p>${checked(h)}`;
+      return;
+    }
+    const x = h.hold;
+    const split = x.bySize == null ? '' : `: <b>${x.bySize}</b> changed size, <b>${x.byTime}</b> changed without changing size`;
+    out.innerHTML = `<p><b>${x.count ?? 'Some'} files</b> look replaced since SUB/WAVE measured them${x.at ? ` (scan ${esc(when(x.at))})` : ''}${split}.</p>
+      <p>${esc(x.why)}</p>${running}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0">
+        <button class="btn ${x.answer === 'accept' ? 'primary' : ''}" data-answer="accept">Keep analysis (accept)</button>
+        <button class="btn ${x.answer === 'confirm' ? 'primary' : ''}" data-answer="confirm">Re-analyse (confirm)</button>
+      </div>
+      <p class="hint">The answer applies to all ${x.count ?? 'of them'}: SUB/WAVE can’t keep some and re-analyse others. The highlighted button is what the split suggests. After a confirm, <button class="btn" id="health-analyze" style="padding:2px 8px">Run analysis now</button> or let the next scheduled run pick them up.</p>${checked(h)}`;
+  } catch (err) {
+    out.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  } finally {
+    out.style.opacity = '';
+    btn.disabled = false;
+    btn.textContent = 'Check now';
+  }
+}
+const checked = (h) => `<p class="hint mono" style="margin-top:12px">Checked ${hhmmss(h.checkedAt)}</p>`;
+$('#health-refresh').addEventListener('click', loadHealth);
+$('#health-out').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.id === 'health-analyze') {
+    try { await api('/library-health/analyze', { method: 'POST' }); toast('Analysis started in SUB/WAVE.', true); } catch (e) { toast(e.message); }
+    return;
+  }
+  const a = b.dataset.answer;
+  if (!a) return;
+  if (healthArm !== a) { // two clicks: this can't be undone
+    healthArm = a;
+    $$('#health-out [data-answer]').forEach((x) => (x.textContent = x.dataset.answer === 'accept' ? 'Keep analysis (accept)' : 'Re-analyse (confirm)'));
+    b.textContent = a === 'accept' ? 'Click again to keep the analysis' : 'Click again to re-analyse';
+    return;
+  }
+  healthArm = null;
+  b.disabled = true;
+  try {
+    await api('/library-health/answer', { method: 'POST', body: { answer: a } });
+    toast(a === 'accept' ? 'Sent: keep the analysis. SUB/WAVE is reconciling.' : 'Sent: re-analyse. SUB/WAVE is reconciling.', true);
+    setTimeout(loadHealth, 20000);
+  } catch (e) { toast(e.message); b.disabled = false; }
+});
+
+async function loadReport() {
+  try {
+    const r = await api('/report');
+    $('#report-sub').textContent = `${r.subject}${r.to ? ` · sends to ${r.to}` : ' · no recipient set'}`;
+    $('#report-frame').srcdoc = r.html;
+  } catch (err) { $('#report-sub').textContent = err.message; }
+}
+$('#report-refresh').addEventListener('click', loadReport);
+$('#report-send').addEventListener('click', async () => {
+  try { const r = await api('/report/send', { method: 'POST' }); toast(`Report sent to ${r.to}.`, true); } catch (e) { toast(e.message); }
+});
+
+// ---------- start ----------
+let timer;
+async function start() {
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+  await loadSettings().catch(() => {});
+  const want = (location.hash || '#live').slice(1);
+  selectTab(['live', 'settings', 'tools'].includes(want) ? want : 'live');
+  await refresh();
+  connectFeed();
+  clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+}
+(async () => {
+  try {
+    const s = await (await fetch('/ui/api/session', { credentials: 'same-origin' })).json();
+    if (!s.configured) return showLogin(true);
+    s.loggedIn ? start() : showLogin();
+  } catch { showLogin(); }
+})();
+</script>
+</body>
+</html>

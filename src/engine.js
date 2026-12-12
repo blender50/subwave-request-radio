@@ -1,0 +1,652 @@
+import { randomUUID } from 'node:crypto';
+import { parseIntent } from './intent.js';
+import { showMatches } from './subwave.js';
+import { norm } from './navidrome.js';
+import { log } from './log.js';
+
+const MAX_PLAYED = 500;
+
+export class Engine {
+  constructor({ cfg, store, subwave, navidrome, similar, picker, librarian = null }) {
+    this.cfg = cfg;
+    this.store = store;
+    this.sw = subwave;
+    this.nd = navidrome;
+    this.sim = similar;
+    this.picker = picker;
+    this.librarian = librarian;
+    this.chain = Promise.resolve(); // serialise all work: webhooks and polls never race
+  }
+
+  get st() {
+    return this.store.state;
+  }
+
+  // Like run(), but the caller also sees the error (for UI actions that report back).
+  runReporting(label, fn) {
+    const p = this.chain.then(fn);
+    this.chain = p.catch((e) => log.error(`${label} failed`, { err: e.message }));
+    return p;
+  }
+
+  run(label, fn) {
+    this.chain = this.chain.then(fn).catch((e) => log.error(`${label} failed`, { err: e.message, stack: e.stack }));
+    return this.chain;
+  }
+
+  // ---------- inbound events ----------
+
+  onWebhook(e) {
+    switch (e?.event) {
+      case 'request.received':
+        return this.run('request', () => this.handleRequest(e));
+      case 'track.play':
+        return this.run('track.play', () => this.handleTrackPlay(e));
+      case 'test':
+        log.info('webhook test received');
+        return;
+      default:
+        log.debug('ignored event', { event: e?.event });
+    }
+  }
+
+  poll() {
+    return this.run('poll', () => this.tick('poll'));
+  }
+
+  // ---------- web UI controls (all go through the same serial chain as webhooks) ----------
+
+  // "more" | "less" | "just" | "like-this" | "closer" | "looser"
+  uiSteer(adjust) {
+    return this.runReporting('ui steer', async () => {
+      if (!this.st.showActive) throw Object.assign(new Error('Request Radio isn’t on air'), { status: 409 });
+      if (!this.st.seed && adjust !== 'like-this') throw Object.assign(new Error('Nothing to steer yet — start a run first'), { status: 409 });
+      this.applyAdjust(adjust, null);
+      this.store.save();
+      await this.tick('ui');
+    });
+  }
+
+  // Start a run from an artist or song, as if a listener had asked (but without the booth).
+  uiSeed(text) {
+    return this.onWebhook({ event: 'request.received', simulated: true, origin: 'ui', requestedBy: null, text });
+  }
+
+  // Drop the current run and our queued picks; the station's own picker takes over until the next request.
+  uiClear() {
+    return this.runReporting('ui clear', async () => {
+      await this.clearOurPicks('cleared from the web UI');
+      this.st.seed = null;
+      this.st.share = null;
+      this.st.topN = null;
+      this.st.picks = { total: 0, seed: 0 };
+      this.st.heldAnnouncement = null;
+      this.store.save();
+      log.info('run cleared', { by: 'web UI' });
+    });
+  }
+
+  // ---------- show gating ----------
+
+  async refreshShow() {
+    const np = await this.sw.nowPlaying();
+    const active = showMatches(np.activeShow, this.cfg.show);
+    if (active !== this.st.showActive) {
+      log.info(active ? 'show started' : 'show ended', { show: np.activeShow });
+      // Hand over cleanly: picks of ours that haven't started would otherwise spill into the next show.
+      if (!active && this.cfg.timing.clearOnShowEnd !== false) await this.clearOurPicks('show ended');
+      this.store.reset();
+      this.picker.clearCache();
+      this.st.showActive = active;
+      this.store.save();
+      this.store.record(active ? 'show.start' : 'show.end', { show: np.activeShow });
+    }
+    return np;
+  }
+
+  // ---------- requests ----------
+
+  async handleRequest(e) {
+    await this.refreshShow();
+    if (!this.st.showActive) return;
+    const text = String(e.text || '').trim();
+    const who = e.requestedBy || null;
+    if (!text) return;
+
+    this.st.sinceRequest = 0;
+    const context = this.st.seed ? this.label() : null;
+    const intent = await parseIntent(text, this.cfg.llm, context);
+    log.info('request', { who, text, intent });
+
+    // A pending entry lets us recognise (and not reseed from) whatever the booth queues for this request.
+    // awaitBooth: the booth's own track for this request must reach the queue before we queue anything,
+    // so the listener hears what they asked for before any of our picks.
+    const pending = { requestedBy: who, text, intent, at: Date.now(), state: 'open', awaitBooth: !e.simulated };
+    // Test requests (/simulate-request) never touch Lidarr; real ones and runs started from the UI do,
+    // with or without a requester name.
+    pending.test = Boolean(e.simulated && e.origin !== 'ui');
+    this.st.pending = [...this.st.pending.filter((p) => Date.now() - p.at < 10 * 60e3), pending];
+
+    if (intent.kind === 'steer') {
+      pending.state = 'steer';
+      pending.awaitBooth = false; // nothing of ours to put behind
+      this.applyAdjust(intent.adjust, who);
+    } else if (intent.kind === 'unknown') {
+      pending.state = 'booth'; // mood/genre asks: let the booth handle it, seed unchanged
+    } else {
+      const hit = await this.resolve(intent);
+      if (hit) {
+        pending.state = 'hit';
+        this.setSeed(hit, who, intent.adjust, { holdUntilAirs: !e.simulated, test: pending.test });
+        // The booth queues its own track for a real request: count it as the opening seed play,
+        // so our first pick isn't the same artist (or the same song) back to back.
+        if (!e.simulated) {
+          if (hit.mode === 'artist') this.st.picks = { total: 1, seed: 1 };
+          else this.st.seed.alreadyQueued = true;
+        }
+      } else {
+        pending.state = 'miss-waiting'; // give the booth REQUEST_MATCH_TIMEOUT_S to find a stand-in
+        pending.wanted = intent.artist || intent.name || intent.title;
+      }
+    }
+    this.store.record('request', { who, text, intent, outcome: pending.state, seed: this.st.seed });
+    this.store.save();
+    await this.tick('request');
+  }
+
+  // Library lookup for what the listener asked for.
+  async resolve(intent) {
+    if (intent.kind === 'artist' || (intent.kind === 'name' && intent.adjust)) {
+      const a = await this.nd.findArtist(intent.artist || intent.name);
+      if (a) return { mode: 'artist', artist: a.name, artistId: a.id };
+      if (intent.kind === 'artist') return null;
+    }
+    if (intent.kind === 'name') {
+      const a = await this.nd.findArtist(intent.name);
+      if (a) return { mode: 'artist', artist: a.name, artistId: a.id };
+      const s = await this.nd.findSong(intent.name);
+      if (s) return { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title };
+      return null;
+    }
+    if (intent.kind === 'song') {
+      const s = await this.nd.findSong(intent.title, intent.artist);
+      if (s) return { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title };
+    }
+    return null;
+  }
+
+  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false } = {}) {
+    const sh = this.cfg.shaping;
+    this.st.seed = { ...seed, requestedBy: who, at: Date.now(), sid: randomUUID() };
+    this.st.share = seed.mode === 'artist' ? (adjust === 'just' ? 1 : adjust === 'more' ? step(sh.shareSteps, sh.defaultShare, +1) : adjust === 'less' ? step(sh.shareSteps, sh.defaultShare, -1) : sh.defaultShare) : null;
+    this.st.topN = seed.mode === 'song' ? sh.songTopN : null;
+    this.st.sinceSeed = 0;
+    this.st.picks = { total: 0, seed: 0 }; // what WE have picked for this seed (drives the share)
+    this.picker.clearCache();
+    log.info('seed', { seed: this.st.seed, share: this.st.share });
+    // Off the critical path: note (and maybe fetch) close relatives the library is missing.
+    // For a missing artist, look for gaps around *that* artist, not the stand-in.
+    if (this.librarian && !test) this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null }).catch(() => {});
+    if (!announce) return;
+    const name = seed.mode === 'artist' ? seed.artist : `"${seed.title}" by ${seed.artist}`;
+    const credit = who ? ` Thanks for the request, ${who}.` : '';
+    let text;
+    if (standInFor) text = `Hey, I can't find ${standInFor} in the stacks, but maybe we can roll with ${name}.${credit}`;
+    else if (this.st.share === 1) text = `You got it: all ${seed.artist} for a while.${credit}`;
+    else text = `We're on ${this.label()} now.${credit} Keep the requests coming.`;
+
+    if (!holdUntilAirs) return this.announce(text);
+    // WWARDJD: don't announce "we're on X radio" over the track before X. The booth's request
+    // track can only join the queue behind what's already lined up, so wait until it actually airs.
+    this.st.heldAnnouncement = {
+      text,
+      upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : `${name} is coming up next.${who ? ` That one's for ${who}.` : ''}`,
+      // The booth is playing a different artist for the request than the one we're building on.
+      placeholder: placeholder
+        ? { from: placeholder, text: `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up some ${seed.artist}.${credit}` }
+        : null,
+      who,
+      mode: seed.mode,
+      artist: seed.artist,
+      trackId: seed.trackId || null,
+      waited: 0,
+    };
+  }
+
+  // Called on each track start while an announcement is held for the requested track.
+  releaseHeld(e) {
+    const h = this.st.heldAnnouncement;
+    if (!h) return;
+    const isIt =
+      (e.source === 'request' && sameRequester(e.requestedBy, h.who)) ||
+      (h.mode === 'artist' && norm(e.artist) === norm(h.artist)) ||
+      (h.mode === 'song' && e.sourceTrackId && e.sourceTrackId === h.trackId);
+    if (isIt) {
+      const viaPlaceholder = h.placeholder && norm(e.artist) === norm(h.placeholder.from);
+      this.announce(viaPlaceholder ? h.placeholder.text : h.text);
+      this.st.heldAnnouncement = null;
+      return;
+    }
+    h.waited += 1;
+    if (h.waited === 1) this.announce(h.upNext);
+    if (h.waited >= 3) {
+      // Something went sideways (booth dropped it?) — say it anyway rather than never.
+      this.announce(h.text);
+      this.st.heldAnnouncement = null;
+    }
+  }
+
+  applyAdjust(adjust, who) {
+    const st = this.st;
+    const sh = this.cfg.shaping;
+    if (!st.seed) {
+      log.info('steer with no seed; ignored', { adjust });
+      return;
+    }
+    if (adjust === 'like-this') {
+      // Reseed from whatever is on air now; handled in tick once we know the current track.
+      st.reseedFromCurrent = who || true;
+      return;
+    }
+    if (st.seed.mode === 'artist') {
+      const before = st.share;
+      if (adjust === 'just') st.share = 1;
+      else if (adjust === 'more' || adjust === 'closer') st.share = step(sh.shareSteps, st.share, +1);
+      else if (adjust === 'less' || adjust === 'looser') st.share = step(sh.shareSteps, st.share, -1);
+      if (st.share !== before) {
+        this.announce(
+          st.share === 1
+            ? `You got it: nothing but ${st.seed.artist} for a bit.`
+            : st.share > before
+              ? `More ${st.seed.artist} coming right up.`
+              : `Easing off the ${st.seed.artist}, mixing it up a little.`,
+        );
+      }
+    } else {
+      const before = st.topN;
+      if (adjust === 'closer' || adjust === 'more' || adjust === 'just') st.topN = step(sh.songTopNSteps, st.topN, -1);
+      else if (adjust === 'looser' || adjust === 'less') st.topN = step(sh.songTopNSteps, st.topN, +1);
+      if (st.topN !== before) {
+        this.announce(st.topN < before ? `Keeping it close to that sound.` : `Opening it up a little wider.`);
+      }
+    }
+    this.store.record('steer', { who, adjust, share: st.share, topN: st.topN });
+  }
+
+  // ---------- track plays ----------
+
+  async handleTrackPlay(e) {
+    await this.refreshShow();
+    if (!this.st.showActive) return;
+    const st = this.st;
+    const id = e.sourceTrackId;
+    let ours = id && st.queuedByUs.some((q) => q.id === id);
+    // DRY_RUN: nothing we "queue" really airs, so treat each track start as our oldest pick airing.
+    if (this.cfg.dryRun && !ours && st.queuedByUs.length) {
+      st.queuedByUs.shift();
+    }
+
+    if (id) st.playedIds = [id, ...st.playedIds.filter((x) => x !== id)].slice(0, MAX_PLAYED);
+    if (e.artist) st.recentArtists = [e.artist, ...st.recentArtists].slice(0, 20);
+    if (ours) st.queuedByUs = st.queuedByUs.filter((q) => q.id !== id);
+
+    if (st.seed) {
+      // If the requested song itself arrives via the booth, count it as the seed play.
+      if (st.seed.mode === 'song' && id === st.seed.trackId) st.seed.alreadyQueued = true;
+      st.sinceSeed += 1;
+    }
+    // Count music only: SUB/WAVE can fire track.play for talk breaks and IDs (no source track), and
+    // a repeat of the same track (webhook retry, restart) isn't another quiet track.
+    const counts = Boolean(id) && id !== st.lastPlayId;
+    if (id) st.lastPlayId = id;
+    if (counts) st.sinceRequest = (st.sinceRequest || 0) + 1;
+
+    if (st.reseedFromCurrent && id) {
+      const who = st.reseedFromCurrent === true ? null : st.reseedFromCurrent;
+      st.reseedFromCurrent = null;
+      const s = await this.nd.getSong(id).catch(() => null);
+      if (s) {
+        this.setSeed({ mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true }, who, null, { announce: false });
+        this.announce(`More like this one, coming up.`);
+      }
+    }
+
+    if (e.source === 'request' && e.requestedBy) {
+      for (const p of st.pending) if (sameRequester(p.requestedBy, e.requestedBy)) p.awaitBooth = false;
+    }
+    this.releaseHeld(e);
+    if (st.handBackLine && (id === st.handBackLine.afterId || st.seed)) {
+      if (!st.seed) this.announce(st.handBackLine.text); // a new request since makes the line moot
+      st.handBackLine = null;
+    }
+
+    // A real DJ asks for requests when things go quiet.
+    const every = this.cfg.shaping.promptEvery;
+    if (counts && every > 0 && !st.heldAnnouncement && st.sinceRequest > 0 && st.sinceRequest % every === 0) {
+      log.info('asking for requests', { quietTracks: st.sinceRequest, every });
+      this.announce(requestPrompt(st.seed ? this.label() : null, (st.promptCount = (st.promptCount || 0) + 1)));
+    }
+
+    // Talk over the top of the new track, like a DJ would — not mid-song.
+    await this.flushAnnouncements();
+    this.store.save();
+    await this.tick('track.play');
+  }
+
+  // ---------- the loop ----------
+
+  async tick(why) {
+    const st = this.st;
+    if (why === 'poll') await this.refreshShow();
+    if (!st.showActive) return;
+
+    let state = await this.sw.state();
+    this.reconcileMisses(state);
+    this.noteBoothTracks(state);
+    if (await this.promoteRequests(state)) state = await this.sw.state();
+
+    if (!st.seed) {
+      this.store.save();
+      return;
+    }
+
+    const upcoming = state.upcoming || [];
+    // Our picks count as waiting until track.play shows them airing. /state is only used to
+    // notice ones an operator removed (absent from the queue well after we queued them).
+    if (!this.cfg.dryRun) {
+      st.queuedByUs = st.queuedByUs.filter((q) => Date.now() - q.at < 60e3 || upcoming.some((u) => sameTrack(q, u)) || sameTrack(q, state.current || {}));
+    }
+    st.queuedByUs = st.queuedByUs.filter((q) => Date.now() - q.at < 60 * 60e3);
+    // Everything queued ahead: what /state shows, plus our picks it doesn't show yet (or ever, in a dry run).
+    const invisible = st.queuedByUs.filter((q) => !upcoming.some((u) => sameTrack(q, u))).length;
+    let queued = upcoming.length + invisible;
+
+    const t = this.cfg.timing;
+    const remaining = remainingS(state.current);
+    const nearDeadline = remaining != null && remaining <= t.stationDeadlineS + 15;
+
+    const waiting = this.awaitingBooth();
+    if (waiting && !nearDeadline) {
+      log.debug('holding picks until the booth queues the request', { who: waiting.requestedBy, text: waiting.text });
+      this.store.save();
+      return;
+    }
+
+    while (queued < t.queueAhead) {
+      // With request promotion on, fill every slot at once: a request removes our picks ahead of it
+      // anyway, and an empty slot only invites SUB/WAVE's own picker (whose LLM pick starts well
+      // before its ~120s deadline). Without promotion, hold the successor slot open for requests
+      // until just before the station would fill it.
+      const holdSuccessor = t.promoteRequests === false;
+      if (holdSuccessor && queued >= 1 && remaining != null && remaining > t.jitLeadS) {
+        log.debug('successor slot left open for requests', { remainingS: Math.round(remaining) });
+        break;
+      }
+      const pick = await this.picker.next(st);
+      if (!pick) {
+        log.info('nothing left to pick; handing back to the station', { seed: st.seed });
+        this.store.record('seed.exhausted', { seed: st.seed });
+        this.announce(`That's about everything in that vein. Send me a request and I'll take us somewhere new.`);
+        st.seed = null;
+        break;
+      }
+      if (pick.handBack) {
+        log.info('handing back to the station', { seed: st.seed, reason: 'no similar artists in the library' });
+        this.store.record('seed.handback', { seed: st.seed });
+        // Said over the last of their tracks we queued, not before it.
+        const lastId = st.queuedByUs.at(-1)?.id || null;
+        const line = `That's ${st.seed.artist} — one of a kind, nobody in the stacks sounds quite like that. Back to the regular rotation after this; I'm taking requests.`;
+        st.seed = null;
+        if (lastId) st.handBackLine = { afterId: lastId, text: line };
+        else {
+          this.announce(line); // their last track is already on air: say it now
+          await this.flushAnnouncements();
+        }
+        break;
+      }
+      if (pick.exhausted && st.share === 1) {
+        st.share = this.cfg.shaping.defaultShare;
+        this.announce(`That's the whole ${st.seed.artist} collection. Let's ease out with some similar stuff.`);
+      }
+      await this.sw.queueTrack(pick.track);
+      st.queuedByUs.push({ id: pick.track.id, title: pick.track.title, artist: pick.track.artist, at: Date.now(), seedSid: st.seed?.sid });
+      st.picks = st.picks || { total: 0, seed: 0 };
+      st.picks.total += 1;
+      if (norm(pick.track.artist) === norm(st.seed?.artist)) st.picks.seed += 1;
+      if (pick.source === 'seed-artist-only') st.picks.seedOnly = (st.picks.seedOnly || 0) + 1;
+      st.playedIds = [pick.track.id, ...st.playedIds].slice(0, MAX_PLAYED); // reserve it
+      this.store.record('queued', { source: pick.source, track: pick.track, seed: this.label() });
+      log.info('queued', { source: pick.source, artist: pick.track.artist, title: pick.track.title });
+      queued += 1;
+    }
+    this.store.save();
+  }
+
+  // Has the booth put this listener's request in the queue (or on air) yet?
+  noteBoothTracks(state) {
+    const items = [state.current, ...(state.upcoming || [])].filter(Boolean);
+    for (const p of this.st.pending) {
+      if (!p.awaitBooth) continue;
+      const m = items.find((u) => sameRequester(u.requestedBy, p.requestedBy) && !this.st.queuedByUs.some((q) => sameTrack(q, u)));
+      if (m) p.awaitBooth = false;
+    }
+  }
+
+  // Remove every pick of ours that hasn't started playing (409s — already playing — are left alone).
+  async clearOurPicks(why) {
+    for (const q of [...this.st.queuedByUs]) {
+      const r = await this.sw.removeQueued(q.id).catch((e) => ({ removed: false, reason: e.message }));
+      if (r.removed) log.info('removed our pick', { why, track: `${q.artist} – ${q.title}` });
+    }
+    this.st.queuedByUs = [];
+  }
+
+  // WWARDJD: a request plays next. If the booth's track for a request sits behind picks of ours that
+  // haven't started, take ours out (SUB/WAVE's DELETE /dj/queue/:trackId) so it moves up; they go
+  // back in the pool and the normal refill queues behind the request.
+  async promoteRequests(state) {
+    if (this.cfg.timing.promoteRequests === false) return false;
+    const st = this.st;
+    const upcoming = state.upcoming || [];
+    const idOf = (u) => u.subsonic_id || u.id || null;
+    const isOurs = (u) => st.queuedByUs.some((q) => (idOf(u) && q.id === idOf(u)) || sameTrack(q, u));
+    let removed = false;
+    for (const p of st.pending) {
+      if (p.promoted || p.state === 'steer' || p.awaitBooth) continue;
+      const at = upcoming.findIndex((u) => sameRequester(u.requestedBy, p.requestedBy) && !isOurs(u));
+      if (at < 0) continue;
+      p.promoted = true;
+      for (const u of upcoming.slice(0, at).filter(isOurs)) {
+        const id = idOf(u) || st.queuedByUs.find((q) => sameTrack(q, u))?.id;
+        if (!id) continue;
+        const r = await this.sw.removeQueued(id).catch((e) => ({ removed: false, reason: e.message }));
+        if (r.removed) {
+          removed = true;
+          const mine = st.queuedByUs.find((q) => q.id === id);
+          st.queuedByUs = st.queuedByUs.filter((q) => q.id !== id);
+          st.playedIds = st.playedIds.filter((x) => x !== id); // back in the pool
+          // Only picks made for the *current* seed count toward its share.
+          if (st.picks && mine?.seedSid && mine.seedSid === st.seed?.sid) {
+            st.picks.total = Math.max(0, st.picks.total - 1);
+            if (norm(u.artist) === norm(st.seed?.artist)) st.picks.seed = Math.max(0, st.picks.seed - 1);
+          }
+          log.info('made room for a request', { removed: `${u.artist} – ${u.title}`, for: p.requestedBy });
+          this.store.record('request.promoted', { who: p.requestedBy, text: p.text, removed: { id, title: u.title, artist: u.artist } });
+        } else {
+          log.info('could not move request ahead of our pick', { pick: `${u.artist} – ${u.title}`, reason: r.reason });
+        }
+      }
+    }
+    return removed;
+  }
+
+  awaitingBooth() {
+    const limit = this.cfg.timing.requestMatchTimeoutS * 1000;
+    for (const p of this.st.pending) {
+      if (p.awaitBooth && Date.now() - p.at > limit) p.awaitBooth = false; // booth never queued it; stop waiting
+    }
+    return this.st.pending.find((p) => p.awaitBooth) || null;
+  }
+
+  // Booth matches for requests we couldn't resolve ourselves.
+  reconcileMisses(state) {
+    const st = this.st;
+    const items = [state.current, ...(state.upcoming || [])].filter(Boolean);
+    for (const p of st.pending) {
+      if (p.state !== 'miss-waiting') continue;
+      const m = items.find(
+        (u) => sameRequester(u.requestedBy, p.requestedBy) && !st.queuedByUs.some((q) => sameTrack(q, u)),
+      );
+      if (m) {
+        p.state = 'stand-in';
+        this.run('stand-in', () => this.adoptStandIn(p, m));
+      } else if (Date.now() - p.at > this.cfg.timing.requestMatchTimeoutS * 1000) {
+        p.state = 'fallback';
+        this.run('fallback', () => this.fallbackMiss(p));
+      }
+    }
+  }
+
+  async adoptStandIn(p, item) {
+    const s = await this.nd.findSong(item.title, item.artist).catch(() => null);
+    const wantArtist = p.intent.kind === 'artist' || p.intent.kind === 'name';
+    if (wantArtist && p.wanted) {
+      // The booth's stand-in can be a poor fit (it answered "Cake" with Aerosmith). If Deezer knows
+      // relatives of the requested artist that we own, and the stand-in isn't one of them, build the
+      // run on the closest relative instead. The booth's track still plays once — it can't be removed.
+      const owned = await this.picker.libraryArtistsLike(p.wanted, 8).catch(() => []);
+      if (owned.length && !owned.some((a) => norm(a.name) === norm(item.artist))) {
+        const a = owned[0];
+        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: item.artist, test: p.test });
+        this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, overriddenBy: a.name });
+        this.store.save();
+        await this.tick('stand-in');
+        return;
+      }
+    }
+    if (s && wantArtist && s.artistId) {
+      this.setSeed({ mode: 'artist', artist: s.artist, artistId: s.artistId }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, test: p.test });
+    } else if (s) {
+      this.setSeed({ mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true }, p.requestedBy, null, { standInFor: p.wanted, holdUntilAirs: true, test: p.test });
+    } else {
+      return this.fallbackMiss(p);
+    }
+    this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item });
+    this.store.save();
+    await this.tick('stand-in');
+  }
+
+  // The booth found nothing: find the nearest thing we do have (Deezer/Last.fm).
+  async fallbackMiss(p) {
+    const lookup = p.intent.artist || p.intent.name || p.intent.title;
+    let alt = null;
+    if (p.intent.kind === 'song' && p.intent.artist) {
+      const sims = await this.sim.similarTracks(p.intent.artist, p.intent.title, 30).catch(() => []);
+      for (const t of sims) {
+        const s = await this.nd.findSong(t.title, t.artist).catch(() => null);
+        if (s) {
+          alt = { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title };
+          break;
+        }
+      }
+    }
+    if (!alt) {
+      const artists = await this.picker.libraryArtistsLike(p.intent.artist || lookup, 1).catch(() => []);
+      if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
+    }
+    if (alt) {
+      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test });
+    } else {
+      this.announce(`Can't find ${p.wanted}, and nothing close in the stacks either. Keep the requests coming.`);
+      // Nothing like it on hand at all: that's exactly what the library is missing.
+      if (this.librarian && p.wanted && !p.test) this.librarian.onSeed(p.wanted, { wanted: p.wanted }).catch(() => {});
+    }
+    this.store.record('request.fallback', { text: p.text, wanted: p.wanted, alt });
+    this.store.save();
+    if (alt) await this.tick('fallback');
+  }
+
+  // ---------- talking ----------
+
+  announce(text) {
+    this.st.announcements = [...(this.st.announcements || []), text].slice(-2);
+  }
+
+  async flushAnnouncements() {
+    const lines = this.st.announcements || [];
+    this.st.announcements = [];
+    if (!lines.length) return;
+    log.info('dj says', { text: lines.join(' ') });
+    try {
+      await this.sw.say(lines.join(' '), this.cfg.announceMode || 'raw');
+    } catch (e) {
+      log.warn('dj say failed', { err: e.message });
+    }
+  }
+
+  label() {
+    const s = this.st.seed;
+    if (!s) return 'requests-open';
+    return s.mode === 'artist' ? `${s.artist} radio` : `"${s.title}" radio`;
+  }
+
+  status() {
+    const st = this.st;
+    return {
+      showActive: st.showActive,
+      mode: st.seed ? st.seed.mode : 'open',
+      label: st.showActive ? this.label() : null,
+      seed: st.seed && { artist: st.seed.artist, title: st.seed.title || null, requestedBy: st.seed.requestedBy || null },
+      artistShare: st.share,
+      songCloseness: st.topN,
+      tracksSinceSeed: st.sinceSeed,
+      tracksSinceRequest: st.sinceRequest,
+      pendingRequests: st.pending.filter((p) => p.state === 'miss-waiting').length,
+    };
+  }
+}
+
+function step(steps, current, dir) {
+  const sorted = [...steps].sort((a, b) => a - b);
+  let i = sorted.findIndex((v) => v >= current);
+  if (i < 0) i = sorted.length - 1;
+  if (sorted[i] !== current && dir > 0) return sorted[i];
+  return sorted[Math.max(0, Math.min(sorted.length - 1, i + dir))];
+}
+
+// Seconds left on the on-air track, or null if SUB/WAVE can't measure it.
+function remainingS(current) {
+  if (!current?.duration || !current?.startedAt) return null;
+  const raw = typeof current.startedAt === 'string' ? Date.parse(current.startedAt) : current.startedAt;
+  if (!Number.isFinite(raw)) return null;
+  const started = raw < 1e12 ? raw * 1000 : raw;
+  return current.duration - (Date.now() - started) / 1000;
+}
+
+// The player may shorten names ("testy testerton" → "testy t."), so match on the full name or first word.
+// The DJ's request reminders, rotated so the same sentence never comes round twice in a row.
+const PROMPTS_ON = [
+  (l) => `You're on ${l}. Send in a request and I'll take us somewhere new.`,
+  (l) => `Still riding ${l} — got something you want to hear? Send it in.`,
+  (l) => `That's ${l} for you. Name an artist or a song and I'll turn the show toward it.`,
+  (l) => `We can stay on ${l}, or you can steer — request an artist, a song, or just ask for more.`,
+  (l) => `${l[0].toUpperCase()}${l.slice(1)} rolls on. The request line's open if you want to take it somewhere else.`,
+];
+const PROMPTS_OPEN = [
+  () => `Requests are open. Tell me an artist or a song and I'll build the next run around it.`,
+  () => `The request line's open — name an artist or a song and we'll go from there.`,
+  () => `What do you want to hear? Send in an artist or a song and I'll build around it.`,
+];
+export function requestPrompt(label, n) {
+  const set = label ? PROMPTS_ON : PROMPTS_OPEN;
+  return set[(n - 1) % set.length](label);
+}
+
+function sameRequester(a, b) {
+  if (!a || !b) return false;
+  const x = norm(a), y = norm(b);
+  return x === y || x.split(' ')[0] === y.split(' ')[0];
+}
+
+const sameTrack = (a, b) => norm(a.title) === norm(b.title) && norm(a.artist) === norm(b.artist);
+export { step };

@@ -1,0 +1,22 @@
+# Run next to SUB/WAVE: `docker compose up -d --build` in this folder.
+# Values in ${…} come from .env in this folder (Compose reads it automatically); the defaults suit
+# a plain Docker host. On Unraid, set PUID=99, PGID=100 and DATA_PATH=/mnt/user/appdata/… in .env.
+services:
+  subwave-request-radio:
+    build: .
+    image: subwave-request-radio:local
+    container_name: subwave-request-radio
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      TZ: ${TZ:-UTC}
+    labels:
+      # Unraid: adds a WebUI link on the container in the Docker tab (ignored elsewhere)
+      net.unraid.docker.webui: "http://[IP]:[PORT:7711]/"
+    ports:
+      - "${HOST_PORT:-7711}:7711"
+    volumes:
+      - ${DATA_PATH:-./data}:/data

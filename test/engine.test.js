@@ -1,0 +1,419 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Engine } from '../src/engine.js';
+import { Picker } from '../src/picker.js';
+import { Store } from '../src/state.js';
+import { setLevel } from '../src/log.js';
+
+setLevel(process.env.LL || 'error');
+
+const song = (id, artist, title, artistId = artist, genres = ['Indie Pop', 'Rock']) => ({ id, artist, title, artistId, album: 'x', genres });
+const FTP = [1, 2, 3, 4, 5, 6].map((n) => song(`ftp${n}`, 'Foster the People', `FTP ${n}`, 'a-ftp'));
+const FILLER = [1, 2, 3].map((n) => song(`rage${n}`, 'Rage Against the Machine', `RATM ${n}`, 'a-ratm', ['Rock', 'Rap Metal']));
+const SIM = [
+  ...[1, 2, 3].map((n) => song(`mgmt${n}`, 'MGMT', `MGMT ${n}`, 'a-mgmt')),
+  ...[1, 2, 3].map((n) => song(`phx${n}`, 'Phoenix', `PHX ${n}`, 'a-phx')),
+  ...[1, 2, 3].map((n) => song(`pa${n}`, 'Passion Pit', `PP ${n}`, 'a-pp')),
+];
+
+function setup({ show: showName = 'Request Radio', hideQueue = false, dryRun = false, matchTimeout = -1, queueAhead = 1, current = null, ndOverrides = {}, swOverrides = {} } = {}) {
+  const showRef = { name: showName };
+  const said = [];
+  const queued = [];
+  const upcoming = [];
+  const booth = []; // tracks the booth has queued for requests
+  const removedIds = [];
+  const subwave = {
+    nowPlaying: async () => ({ activeShow: showRef.name ? { id: 'request-radio', name: showRef.name } : null }),
+    state: async () => ({ current: typeof current === 'function' ? current() : current, upcoming: [...(hideQueue ? [] : upcoming), ...booth] }),
+    queueTrack: async (t) => (queued.push(t), upcoming.push({ subsonic_id: t.id, title: t.title, artist: t.artist }), { ok: true }),
+    removeQueued: async (id) => {
+      const i = upcoming.findIndex((u) => u.subsonic_id === id);
+      if (i < 0) return { removed: false, reason: 'not-queued' };
+      upcoming.splice(i, 1);
+      removedIds.push(id);
+      return { removed: true };
+    },
+    say: async (text) => said.push(text),
+    similarTracks: async () => ({ results: SIM.map((s, i) => ({ ...s, similarity: 0.95 - i * 0.01 })) }),
+    ...swOverrides,
+  };
+  const navidrome = {
+    findArtist: async (n) => (/foster/i.test(n) ? { id: 'a-ftp', name: 'Foster the People' } : /mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : null),
+    findSong: async (t) => [...FTP, ...SIM].find((s) => s.title.toLowerCase() === String(t).toLowerCase()) || null,
+    topSongs: async (a) => [...FTP, ...SIM].filter((s) => s.artist === a).slice(0, 3),
+    artistSongs: async (id) => [...FTP, ...SIM].filter((s) => s.artistId === id),
+    similarToArtist: async () => [...FILLER, ...SIM],
+    genres: async () => [{ value: 'Rock', songCount: 5000 }, { value: 'Indie Pop', songCount: 40 }, { value: 'Rap Metal', songCount: 30 }].map((g) => ({ name: g.value, songs: g.songCount })),
+    songsByGenre: async (g) => [...FTP, ...SIM, ...FILLER].filter((s) => s.genres.includes(g)),
+    similarToSong: async () => [],
+    getSong: async (id) => [...FTP, ...SIM, ...FILLER].find((s) => s.id === id) || null,
+    ...ndOverrides,
+  };
+  const similar = { enabled: true, similarArtists: async () => [{ name: 'MGMT', match: 0.9 }], similarTracks: async () => [] };
+  const cfg = {
+    dryRun,
+    show: 'Request Radio',
+    llm: { url: 'http://invalid', model: 'x', timeoutS: 1 },
+    timing: { requestMatchTimeoutS: matchTimeout, statePollS: 10, queueAhead, jitLeadS: 150, stationDeadlineS: 120 },
+    shaping: { defaultShare: 0.3, shareSteps: [0.15, 0.3, 0.5, 0.7, 1], songTopN: 8, songTopNSteps: [3, 5, 8, 12, 20], artistGap: 3, promptEvery: 0 },
+  };
+  const store = new Store(mkdtempSync(join(tmpdir(), 'srr-')));
+  const picker = new Picker({ subwave, navidrome, similar, shaping: cfg.shaping });
+  const engine = new Engine({ cfg, store, subwave, navidrome, similar, picker });
+  // Air the next queued track.
+  const airNext = async () => {
+    const u = upcoming.shift();
+    const t = queued.find((q) => q.title === u.title);
+    await engine.onWebhook({ event: 'track.play', sourceTrackId: t.id, title: t.title, artist: t.artist, source: 'request' });
+  };
+  // Air a track the way a dry run sees it: SUB/WAVE plays something that isn't ours.
+  const airOther = async (n) => engine.onWebhook({ event: 'track.play', sourceTrackId: `other${n}`, title: `Other ${n}`, artist: 'Someone', source: 'auto' });
+  return { engine, store, said, queued, airNext, airOther, booth, upcoming, removedIds, showRef };
+}
+
+test('artist request seeds artist radio with ~30% share and no repeats', async () => {
+  const { engine, store, said, queued, airNext } = setup();
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'alex', text: 'play Foster the People' });
+  assert.equal(store.state.seed.mode, 'artist');
+  assert.equal(queued[0].artist, 'Foster the People');
+  for (let i = 0; i < 9; i++) await airNext();
+  const ids = queued.map((q) => q.id);
+  assert.equal(new Set(ids).size, ids.length, 'no repeats');
+  const ftp = queued.filter((q) => q.artist === 'Foster the People').length;
+  assert.ok(ftp >= 3 && ftp <= 5, `seed share near 30%, got ${ftp}/${queued.length}`);
+  assert.match(said.join(' '), /Foster the People radio.*alex/i);
+});
+
+test('"just X" plays only that artist, then eases out when exhausted', async () => {
+  const { engine, store, queued, said, airNext } = setup();
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'sam', text: 'just Foster the People' });
+  assert.equal(store.state.share, 1);
+  for (let i = 0; i < 7; i++) await airNext();
+  assert.deepEqual(queued.slice(0, 6).map((q) => q.artist), Array(6).fill('Foster the People'));
+  assert.notEqual(queued[6].artist, 'Foster the People');
+  assert.match(said.join(' '), /whole Foster the People collection/);
+  assert.equal(store.state.share, 0.3);
+});
+
+test('"even more" raises the share without reseeding', async () => {
+  const { engine, store } = setup();
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'even more' });
+  assert.equal(store.state.share, 0.5);
+  assert.equal(store.state.seed.artist, 'Foster the People');
+});
+
+test('song request plays the song, then sound-alikes from other artists', async () => {
+  const { engine, store, queued, airNext } = setup();
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'FTP 2 by Foster the People' });
+  assert.equal(store.state.seed.mode, 'song');
+  assert.equal(queued[0].id, 'ftp2');
+  await airNext();
+  assert.notEqual(queued[1].artist, 'Foster the People');
+});
+
+test('missing artist falls back to the nearest library artist and says so', async () => {
+  const { engine, store, said, airNext, queued } = setup();
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'jo', text: 'play Empire of the Sun' });
+  await engine.poll(); // timeout is 0 → fallback
+  await engine.chain;
+  assert.equal(store.state.seed.artist, 'MGMT');
+  await engine.poll();
+  await engine.chain;
+  await airNext();
+  assert.match(said.join(' '), /can't find Empire of the Sun.*roll with MGMT/i);
+  assert.ok(queued.length >= 1);
+});
+
+test('does nothing outside the show', async () => {
+  const { engine, store, queued } = setup({ show: null });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  assert.equal(store.state.seed, null);
+  assert.equal(queued.length, 0);
+});
+
+test('polls do not pile up picks when /state does not list them yet', async () => {
+  const { engine, queued } = setup({ hideQueue: true });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  for (let i = 0; i < 5; i++) await engine.poll();
+  await engine.chain;
+  assert.equal(queued.length, 1, 'only QUEUE_AHEAD picks while ours is still fresh');
+});
+
+test('dry run: share follows picks, ~30% seed artist', async () => {
+  const { engine, queued, airOther } = setup({ hideQueue: true, dryRun: true });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  for (let i = 0; i < 9; i++) await airOther(i);
+  assert.equal(queued.length, 10);
+  const ftp = queued.filter((q) => q.artist === 'Foster the People').length;
+  assert.ok(ftp >= 3 && ftp <= 4, `got ${ftp}/10 seed-artist picks`);
+});
+
+test('real request: booth plays the artist first, so our first pick is a similar artist', async () => {
+  const { engine, queued } = setup();
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'a', text: 'play Foster the People' });
+  assert.notEqual(queued[0].artist, 'Foster the People');
+});
+
+test('real song request: we do not queue the requested song again', async () => {
+  const { engine, queued } = setup();
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'a', text: 'FTP 2 by Foster the People' });
+  assert.notEqual(queued[0].id, 'ftp2');
+});
+
+test('announcement waits for the requested track; "up next" in between', async () => {
+  const { engine, said, airOther } = setup();
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'alex', text: 'play Foster the People' });
+  await airOther(1); // something already lined up plays first
+  assert.match(said.at(-1), /Foster the People is coming up next.*alex/);
+  assert.doesNotMatch(said.join(' '), /radio now/);
+  // The booth's request track airs.
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: 'ftp9', title: 'Houdini', artist: 'Foster the People', source: 'request', requestedBy: 'alex' });
+  assert.match(said.at(-1), /Foster the People radio now.*alex/);
+});
+
+test('if the request track airs straight away there is no "up next"', async () => {
+  const { engine, said } = setup();
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'alex', text: 'play Foster the People' });
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: 'ftp9', title: 'Houdini', artist: 'Foster the People', source: 'request', requestedBy: 'alex' });
+  assert.equal(said.length, 1);
+  assert.match(said[0], /radio now/);
+});
+
+test('real request: no picks until the booth has queued the requested track', async () => {
+  const { engine, queued, booth } = setup({ matchTimeout: 120, queueAhead: 2 });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'alex', text: 'play Foster the People' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(queued.length, 0, 'held while the booth is still working');
+  booth.push({ title: 'Houdini', artist: 'Foster the People', requestedBy: 'alex', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(queued.length, 1, 'queued once the request is in the queue');
+  assert.notEqual(queued[0].artist, 'Foster the People');
+});
+
+test('steering requests do not hold the queue', async () => {
+  const { engine, queued } = setup({ matchTimeout: 120 });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  const before = queued.length;
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'a', text: 'even more' });
+  await engine.poll();
+  await engine.chain;
+  assert.ok(queued.length >= before);
+});
+
+test('artist radio does not give up when similar artists run thin (Daft Punk case)', async () => {
+  // Only one similar track known to Navidrome; the sidecar must fall back to sound-alikes / the artist's own tracks.
+  const { engine, queued, airNext } = setup({ ndOverrides: { similarToArtist: async () => [SIM[0]] } });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'a', text: 'play Foster the People' });
+  for (let i = 0; i < 6; i++) await airNext();
+  assert.ok(queued.length >= 6, `kept picking, got ${queued.length}`);
+});
+
+test('successor slot stays open for requests until just before the station deadline', async () => {
+  let started = Date.now();
+  const { engine, queued } = setup({ queueAhead: 2, current: () => ({ title: 'x', artist: 'y', duration: 300, startedAt: started }) });
+  engine.cfg.timing.promoteRequests = false; // the hold only applies without promotion
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  assert.equal(queued.length, 1, 'only the next track while > 150s remain');
+  started = Date.now() - 160e3; // 140s left
+  await engine.poll();
+  await engine.chain;
+  assert.equal(queued.length, 2, 'successor filled before the station would');
+});
+
+test('generic-genre filler from Navidrome similar is rejected', async () => {
+  const { engine, queued, airNext } = setup();
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  for (let i = 0; i < 8; i++) await airNext();
+  assert.ok(!queued.some((q) => q.artist === 'Rage Against the Machine'), queued.map((q) => q.artist).join(', '));
+});
+
+test('no qualifying neighbours: one more of the requested artist, then hand back with a DJ line', async () => {
+  const { engine, store, queued, said, airNext } = setup({
+    ndOverrides: { similarToArtist: async () => FILLER, songsByGenre: async () => [], findArtist: async (n) => (/foster/i.test(n) ? { id: 'a-ftp', name: 'Foster the People' } : null) },
+    swOverrides: { similarTracks: async () => ({ results: FILLER.map((s) => ({ ...s, similarity: 0.95 })) }) },
+  });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  for (let i = 0; i < 3; i++) await airNext().catch(() => {});
+  assert.deepEqual(queued.map((q) => q.artist), ['Foster the People', 'Foster the People'], 'request + one more, no filler');
+  assert.equal(store.state.seed, null, 'handed back to the station');
+  assert.match(said.join(' '), /Foster the People — one of a kind.*regular rotation/);
+});
+
+test('hand-back line waits for the last of the artist\'s tracks to air', async () => {
+  const { engine, said, airNext } = setup({
+    queueAhead: 2,
+    ndOverrides: { similarToArtist: async () => FILLER, songsByGenre: async () => [], findArtist: async (n) => (/foster/i.test(n) ? { id: 'a-ftp', name: 'Foster the People' } : null) },
+    swOverrides: { similarTracks: async () => ({ results: [] }) },
+  });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  await airNext(); // first FTP airs; the second is still queued
+  assert.doesNotMatch(said.join(' '), /one of a kind/);
+  await airNext(); // the last FTP airs
+  assert.match(said.at(-1), /one of a kind/);
+});
+
+test('sound-alikes without genre tags are looked up in Navidrome before scoring', async () => {
+  const bare = SIM.map(({ id, title, artist }) => ({ id, title, artist, similarity: 0.9 })); // CLAP rows: no genres
+  const { engine, queued, airNext } = setup({
+    ndOverrides: { similarToArtist: async () => [], songsByGenre: async () => [] },
+    swOverrides: { similarTracks: async () => ({ results: bare }) },
+  });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  for (let i = 0; i < 4; i++) await airNext();
+  const others = queued.filter((q) => q.artist !== 'Foster the People');
+  assert.ok(others.length >= 2, queued.map((q) => q.artist).join(', '));
+  assert.ok(others.every((q) => q.genres?.includes('Indie Pop')), 'enriched with library tags');
+});
+
+test('untagged artist borrows genres from Deezer to find neighbours', async () => {
+  const LOONY = [1, 2, 3].map((n) => ({ ...song(`ly${n}`, 'Loony', `LY ${n}`, 'a-ly'), genres: [] }));
+  const SOUL = [1, 2].map((n) => song(`sade${n}`, 'Sade', `Sade ${n}`, 'a-sade', ['Contemporary R&B']));
+  const all = [...LOONY, ...SOUL, ...FILLER];
+  const { engine, queued, airNext } = setup({
+    ndOverrides: {
+      findArtist: async (n) => (/loony/i.test(n) ? { id: 'a-ly', name: 'Loony' } : null),
+      topSongs: async () => [],
+      artistSongs: async (id) => all.filter((s) => s.artistId === id),
+      similarToArtist: async () => [],
+      genres: async () => [{ name: 'Rock', songs: 5000 }, { name: 'Contemporary R&B', songs: 12 }, { name: 'Rap Metal', songs: 30 }],
+      songsByGenre: async (g) => all.filter((s) => s.genres.includes(g)),
+      getSong: async (id) => all.find((s) => s.id === id) || null,
+    },
+    swOverrides: { similarTracks: async () => ({ results: FILLER.map((s) => ({ ...s, similarity: 0.9 })) }) },
+  });
+  engine.picker.sim = { similarArtists: async () => [], borrowedGenres: async () => ({ from: 'artist', genres: [{ name: 'R&B', n: 3 }] }) };
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Loony' });
+  for (let i = 0; i < 3; i++) await airNext().catch(() => {});
+  assert.ok(queued.some((q) => q.artist === 'Sade'), queued.map((q) => q.artist).join(', '));
+  assert.ok(!queued.some((q) => q.artist === 'Rage Against the Machine'));
+});
+
+test('borrowed genres: the rare family (R&B) decides, common pop alone does not qualify', async () => {
+  const LOONY = [1, 2, 3].map((n) => ({ ...song(`ly${n}`, 'Loony', `LY ${n}`, 'a-ly'), genres: [] }));
+  const RNB = [1, 2].map((n) => song(`jh${n}`, 'Jorja Smith', `JS ${n}`, 'a-js', ['Alternative R&B']));
+  const BRIT = [1, 2].map((n) => song(`bl${n}`, 'Blur', `Blur ${n}`, 'a-blur', ['Britpop', 'Pop Rock']));
+  const INDIE = [1, 2].map((n) => song(`ip${n}`, 'Feist', `Feist ${n}`, 'a-feist', ['Indie Pop']));
+  const BECK = [1, 2].map((n) => song(`bk${n}`, 'Beck', `Beck ${n}`, 'a-beck', ['Alternative Hip Hop', 'Pop']));
+  const all = [...LOONY, ...RNB, ...BRIT, ...INDIE, ...BECK];
+  const { engine, queued, airNext } = setup({
+    ndOverrides: {
+      findArtist: async (n) => (/loony/i.test(n) ? { id: 'a-ly', name: 'Loony' } : null),
+      topSongs: async () => [],
+      artistSongs: async (id) => all.filter((s) => s.artistId === id),
+      similarToArtist: async () => [],
+      genres: async () => [
+        { name: 'Alternative R&B', songs: 40 }, { name: 'Contemporary R&B', songs: 200 },
+        { name: 'Hip Hop', songs: 400 }, { name: 'Alternative Hip Hop', songs: 30 }, { name: 'Pop', songs: 1500 }, { name: 'Indie Pop', songs: 900 },
+        { name: 'Pop Rock', songs: 2000 }, { name: 'Britpop', songs: 300 }, { name: 'Rock', songs: 9000 },
+      ],
+      songsByGenre: async (g) => all.filter((s) => s.genres.includes(g)),
+      getSong: async (id) => all.find((s) => s.id === id) || null,
+    },
+    swOverrides: { similarTracks: async () => ({ results: [...BRIT, ...INDIE, ...BECK].map((s) => ({ id: s.id, title: s.title, artist: s.artist, similarity: 0.9 })) }) },
+  });
+  engine.cfg.shaping.similarMinGenre = 0.28;
+  engine.picker.sim = { similarArtists: async () => [], borrowedGenres: async () => ({ from: 'artist', genres: [{ name: 'R&B', n: 3 }, { name: 'Rap/Hip Hop', n: 1 }, { name: 'Pop', n: 1 }] }) };
+  const rows = await (async () => {
+    await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Loony' });
+    return engine.picker.scoreCandidates(engine.st, { keepRejected: true });
+  })();
+  const byArtist = Object.fromEntries(rows.map((r) => [r.artist, r]));
+  assert.ok(byArtist['Jorja Smith'].accepted, `R&B accepted (${byArtist['Jorja Smith'].genreScore.toFixed(2)})`);
+  assert.ok(!byArtist['Blur'].accepted, `Britpop rejected (${byArtist['Blur'].genreScore.toFixed(2)})`);
+  assert.ok(!byArtist['Feist'].accepted, `indie pop alone rejected (${byArtist['Feist'].genreScore.toFixed(2)})`);
+  assert.ok(!byArtist['Beck'].accepted, `side genres only (hip hop + pop) rejected (${byArtist['Beck'].genreScore.toFixed(2)})`);
+  if (byArtist['Beck'].genreScore >= 0.28) assert.equal(byArtist['Beck'].reason, 'misses main genre (R&B)');
+  for (let i = 0; i < 2; i++) await airNext().catch(() => {});
+  assert.ok(queued.some((q) => q.artist === 'Jorja Smith'), queued.map((q) => q.artist).join(', '));
+});
+
+test('librarian runs for UI runs and anonymous requests, not for test requests', async () => {
+  const { engine } = setup();
+  const seen = [];
+  engine.librarian = { onSeed: async (a) => seen.push(a) };
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'test', text: 'play MGMT' });
+  assert.deepEqual(seen, [], '/simulate-request leaves Lidarr alone');
+  await engine.uiSeed('Foster the People');
+  assert.deepEqual(seen, ['Foster the People'], 'UI run (no requester) triggers it');
+});
+
+test('poor booth stand-in is overridden by a real relative of the requested artist', async () => {
+  const { engine, store, said, booth } = setup({
+    matchTimeout: 120,
+    ndOverrides: { findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : /foster/i.test(n) ? { id: 'a-ftp', name: 'Foster the People' } : null) },
+  });
+  // "Empire of the Sun" isn't in the library; the booth answers with Foster the People (not a relative).
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: 'play Empire of the Sun' });
+  booth.push({ title: 'FTP 1', artist: 'Foster the People', requestedBy: 'jo', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed.artist, 'MGMT', 'run follows the real relative');
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: 'ftp1', title: 'FTP 1', artist: 'Foster the People', source: 'request', requestedBy: 'jo' });
+  assert.match(said.at(-1), /can't find Empire of the Sun.*little Foster the People while I line up some MGMT/);
+});
+
+test('request behind our picks: our picks are removed so it plays next, then we refill behind it', async () => {
+  const { engine, queued, booth, upcoming, removedIds } = setup({ queueAhead: 2, matchTimeout: 120 });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  assert.equal(queued.length, 2, 'two of ours queued');
+  // A listener asks for MGMT; the booth's track lands behind our two picks.
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: 'play MGMT' });
+  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'jo', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(removedIds.length, 2, 'both of ours removed');
+  // Refilled behind the request, with a similar artist — not MGMT straight after the booth's MGMT.
+  assert.equal(upcoming.length, 1);
+  assert.notEqual(upcoming[0].artist, 'MGMT');
+});
+
+test('with promotion on, both slots fill at once so the station picker never gets one', async () => {
+  const { engine, queued } = setup({ queueAhead: 2, current: () => ({ title: 'x', artist: 'y', duration: 300, startedAt: new Date().toISOString() }) });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  assert.equal(queued.length, 2);
+});
+
+test('show end: our unplayed picks are removed so they do not spill into the next show', async () => {
+  const { engine, queued, removedIds, showRef, store } = setup({ queueAhead: 2 });
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  assert.equal(queued.length, 2);
+  showRef.name = 'Side Two';
+  await engine.poll();
+  await engine.chain;
+  assert.equal(removedIds.length, 2);
+  assert.equal(store.state.showActive, false);
+});
+
+test('asks for requests every N quiet music tracks; talk breaks and repeats do not count', async () => {
+  const { engine, said, airOther } = setup();
+  engine.cfg.shaping.promptEvery = 6;
+  const asks = () => said.filter((s) => /Requests are open|request line's open|What do you want to hear/.test(s)).length;
+  for (let i = 1; i <= 5; i++) {
+    await airOther(i);
+    await engine.onWebhook({ event: 'track.play', title: 'Station ID', artist: 'DJ' }); // no source track
+    await airOther(i); // same track again
+  }
+  assert.equal(asks(), 0, 'five music tracks: not yet');
+  await airOther(6);
+  assert.equal(asks(), 1, 'sixth music track: ask once');
+  for (let i = 7; i <= 11; i++) await airOther(i);
+  assert.equal(asks(), 1);
+  await airOther(12);
+  assert.equal(asks(), 2);
+});
+
+test('request prompts rotate and never repeat back to back', async () => {
+  const { requestPrompt } = await import('../src/engine.js');
+  const lines = [1, 2, 3, 4, 5, 6].map((n) => requestPrompt('Loony radio', n));
+  for (let i = 1; i < lines.length; i++) assert.notEqual(lines[i], lines[i - 1]);
+  assert.ok(lines.every((l) => /Loony radio/i.test(l)));
+  assert.match(requestPrompt('Loony radio', 5), /^Loony radio rolls on/);
+  assert.notEqual(requestPrompt(null, 1), requestPrompt(null, 2));
+});

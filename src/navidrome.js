@@ -1,0 +1,150 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { fetchJson } from './http.js';
+
+// Minimal Subsonic API client for Navidrome.
+export class Navidrome {
+  constructor(cfg) {
+    this.cfg = cfg;
+  }
+
+  async call(method, params = {}) {
+    const salt = randomBytes(6).toString('hex');
+    const token = createHash('md5').update(this.cfg.pass + salt).digest('hex');
+    const u = new URL(`${this.cfg.url}/rest/${method}`);
+    const all = { u: this.cfg.user, t: token, s: salt, v: '1.16.1', c: 'subwave-request-radio', f: 'json', ...params };
+    for (const [k, v] of Object.entries(all)) if (v !== undefined) u.searchParams.set(k, String(v));
+    const json = await fetchJson(u);
+    const r = json?.['subsonic-response'];
+    if (!r || r.status !== 'ok') throw new Error(`Subsonic ${method} failed: ${JSON.stringify(r?.error || r)}`);
+    return r;
+  }
+
+  // Exact (normalised) name first; failing that, tolerate a typo or autocorrect slip
+  // ("Sarah Garner" → Sarah Harmer) when one candidate is clearly the closest.
+  async findArtist(name) {
+    const want = norm(name);
+    const queries = [name, ...want.split(' ').filter((w) => w.length >= 3)];
+    const seen = new Map();
+    for (const q of queries) {
+      const r = await this.call('search3', { query: q, artistCount: 10, songCount: 0, albumCount: 0 });
+      for (const a of r.searchResult3?.artist || []) seen.set(a.id, a);
+      const exact = [...seen.values()].find((a) => norm(a.name) === want);
+      if (exact) return exact;
+    }
+    return closest([...seen.values()], want, (a) => a.name);
+  }
+
+  async findSong(title, artist) {
+    const r = await this.call('search3', { query: `${title}`, songCount: 20, artistCount: 0, albumCount: 0 });
+    const songs = r.searchResult3?.song || [];
+    const t = norm(title);
+    const a = artist ? norm(artist) : null;
+    return songs.find((s) => norm(s.title) === t && (!a || norm(s.artist) === a)) || null;
+  }
+
+  async artistSongs(artistId) {
+    const r = await this.call('getArtist', { id: artistId });
+    const albums = r.artist?.album || [];
+    const out = [];
+    for (const al of albums) {
+      const a = await this.call('getAlbum', { id: al.id });
+      out.push(...(a.album?.song || []));
+    }
+    return out.map(song);
+  }
+
+  // For telling same-named artists apart elsewhere: the library artist's MusicBrainz id and the
+  // album and track titles we own (normalised). Null if the library has no exact match.
+  async artistHints(name) {
+    const a = await this.findArtist(name);
+    if (!a || norm(a.name) !== norm(name)) return null;
+    const r = await this.call('getArtist', { id: a.id });
+    const titles = new Set((r.artist?.album || []).map((al) => norm(al.name)));
+    for (const t of await this.artistSongs(a.id).catch(() => [])) titles.add(norm(t.title));
+    titles.delete('');
+    return { mbid: r.artist?.musicBrainzId || a.musicBrainzId || null, titles };
+  }
+
+  async topSongs(artistName, count = 20) {
+    const r = await this.call('getTopSongs', { artist: artistName, count });
+    return (r.topSongs?.song || []).map(song);
+  }
+
+  // Artist id → songs from that artist and similar artists (Navidrome uses Last.fm for this).
+  async similarToArtist(artistId, count = 50) {
+    const r = await this.call('getSimilarSongs2', { id: artistId, count });
+    return (r.similarSongs2?.song || []).map(song);
+  }
+
+  async similarToSong(songId, count = 50) {
+    const r = await this.call('getSimilarSongs', { id: songId, count });
+    return (r.similarSongs?.song || []).map(song);
+  }
+
+  // All genres with their song counts (used to weight rare genres above generic ones).
+  async genres() {
+    const r = await this.call('getGenres');
+    return (r.genres?.genre || []).map((g) => ({ name: g.value, songs: g.songCount || 0 }));
+  }
+
+  async songsByGenre(genre, count = 100) {
+    const r = await this.call('getSongsByGenre', { genre, count });
+    return (r.songsByGenre?.song || []).map(song);
+  }
+
+  async getSong(id) {
+    const r = await this.call('getSong', { id });
+    return r.song ? song(r.song) : null;
+  }
+}
+
+const song = (s) => ({
+  id: s.id,
+  title: s.title,
+  artist: s.artist,
+  artistId: s.artistId,
+  album: s.album,
+  genres: s.genres?.map((g) => g.name) || (s.genre ? [s.genre] : []),
+  // Passed through to /dj/queue-track, matching the admin row SUB/WAVE's own dashboard queues.
+  genre: s.genre ?? null,
+  year: s.year ?? null,
+  duration: s.duration ?? null,
+  path: s.path ?? null,
+  size: s.size ?? null,
+  ...(s.replayGain ? { replayGain: s.replayGain } : {}),
+});
+
+// Closest candidate by edit distance, accepted only for a small slip: at most 2 edits and
+// at most 20% of the name (names under 5 letters must match exactly), and clearly better than the runner-up.
+export function closest(items, want, nameOf) {
+  const scored = items
+    .map((it) => ({ it, d: editDistance(norm(nameOf(it)), want) }))
+    .sort((a, b) => a.d - b.d);
+  const [best, next] = scored;
+  if (!best) return null;
+  const allowed = want.length < 5 ? 0 : Math.min(2, Math.floor(want.length * 0.2)); // short names must be exact
+  const ok = best.d <= allowed && (!next || next.d > best.d);
+  return ok ? best.it : null;
+}
+
+export function editDistance(a, b) {
+  const m = a.length, n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+
+export function norm(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/^the\s+/, '')
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}

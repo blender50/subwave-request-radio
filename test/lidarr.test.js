@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chooseAlbum } from '../src/lidarr.js';
+import { Librarian } from '../src/librarian.js';
+import { setLevel } from '../src/log.js';
+
+setLevel('error');
+
+const albums = [
+  { id: 1, title: 'Failer', albumType: 'Album', secondaryTypes: [], releaseDate: '2003-01-01', ratings: { votes: 3 } },
+  { id: 2, title: 'Back to Me', albumType: 'Album', secondaryTypes: [], releaseDate: '2005-03-08', ratings: { votes: 9 } },
+  { id: 3, title: 'Total Freedom', albumType: 'Album', secondaryTypes: [], releaseDate: '2020-08-14' },
+  { id: 4, title: 'Live at the Horseshoe', albumType: 'Album', secondaryTypes: ['Live'], releaseDate: '2024-01-01' },
+  { id: 5, title: 'Greatest Hits', albumType: 'Album', secondaryTypes: ['Compilation'], releaseDate: '2025-01-01' },
+  { id: 6, title: 'Hockey Skates', albumType: 'Single', secondaryTypes: [], releaseDate: '2026-01-01' },
+  { id: 7, title: 'Future Record', albumType: 'Album', secondaryTypes: [], releaseDate: '2099-01-01' },
+];
+
+test('newest skips live, compilations, singles and unreleased', () => {
+  assert.equal(chooseAlbum(albums, { pick: 'newest' }).title, 'Total Freedom');
+});
+
+test('popular = album holding most of the top tracks', () => {
+  const top = ['Six O’Clock News', 'Hockey Skates', 'One More Night', 'Six O’Clock News'].map(() => 'Failer');
+  assert.equal(chooseAlbum(albums, { pick: 'popular', popularTitles: [...top, 'Back to Me'] }).title, 'Failer');
+});
+
+test('popular falls back to rating votes, then newest', () => {
+  assert.equal(chooseAlbum(albums, { pick: 'popular', popularTitles: [] }).title, 'Back to Me');
+  const noVotes = albums.map(({ ratings, ...a }) => a);
+  assert.equal(chooseAlbum(noVotes, { pick: 'popular' }).title, 'Total Freedom');
+});
+
+function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => albums } = {}) {
+  const calls = [];
+  const lidarr = {
+    configured: true,
+    known: async () => ({ names: new Set(inLidarr.map((n) => n.toLowerCase())), ids: new Set() }),
+    lookup: async (name) => (name === 'Nobody Real' ? null : { artistName: name, foreignArtistId: `mb-${name}` }),
+    addArtist: async (f) => (calls.push(['add', f.artistName]), { id: calls.length }),
+    waitForAlbums: async (id) => albumsFor(id),
+    api: async (method, path) => (path.startsWith('/album') ? albums : {}),
+    monitorAndSearch: async (id, artistId) => calls.push(['search', id, artistId]),
+  };
+  const similar = {
+    similarArtists: async () => [{ name: 'Kathleen Edwards', match: 1 }, { name: 'Patty Griffin', match: 0.9 }, { name: 'Neko Case', match: 0.8 }],
+    topAlbumTitles: async () => ['Failer', 'Failer'],
+  };
+  const navidrome = { findArtist: async (n) => (n === 'Sarah Harmer' ? { id: 'x', name: n } : null) };
+  const l = new Librarian({ cfg: { mode, peersPerRequest: 1, maxPerDay, albumPick: 'popular', peerLimit: 20 }, dataDir: mkdtempSync(join(tmpdir(), 'lib-')), navidrome, similar, lidarr });
+  return { l, calls };
+}
+
+test('add mode: one closest missing peer per request, popular album searched', async () => {
+  const { l, calls } = lib();
+  await l.onSeed('Sarah Harmer');
+  assert.deepEqual(calls, [['add', 'Kathleen Edwards'], ['search', 1, 1]]);
+});
+
+test('never re-adds, skips what Lidarr already tracks, respects the daily cap', async () => {
+  const { l, calls } = lib({ maxPerDay: 2, inLidarr: ['Kathleen Edwards'] });
+  await l.onSeed('Sarah Harmer');
+  await l.onSeed('Sarah Harmer');
+  await l.onSeed('Sarah Harmer');
+  assert.deepEqual(calls.filter((c) => c[0] === 'add').map((c) => c[1]), ['Patty Griffin', 'Neko Case']);
+});
+
+test('a requested artist we lack goes first', async () => {
+  const { l, calls } = lib();
+  await l.onSeed('Sarah Harmer', { wanted: 'Feist' });
+  assert.deepEqual(calls[0], ['add', 'Feist']);
+});
+
+test('suggest mode never touches Lidarr', async () => {
+  const { l, calls } = lib({ mode: 'suggest' });
+  await l.onSeed('Sarah Harmer');
+  assert.equal(calls.length, 0);
+  assert.deepEqual((await l.preview('Sarah Harmer')).wouldAdd, ['Kathleen Edwards']);
+});
+
+test('monitorAndSearch monitors the artist too (new albums stay off)', async () => {
+  const { Lidarr } = await import('../src/lidarr.js');
+  const log = [];
+  const l = new Lidarr({ url: 'http://x', key: 'k' });
+  l.api = async (method, path, body) => {
+    log.push([method, path, body && { monitored: body.monitored, monitorNewItems: body.monitorNewItems, albumIds: body.albumIds, name: body.name }]);
+    return path === '/artist/67' && method === 'GET' ? { id: 67, monitored: false, monitorNewItems: 'none' } : {};
+  };
+  await l.monitorAndSearch(5, 67);
+  assert.deepEqual(log.map((x) => x.slice(0, 2)), [['GET', '/artist/67'], ['PUT', '/artist/67'], ['PUT', '/album/monitor'], ['POST', '/command']]);
+  assert.equal(log[1][2].monitored, true);
+  assert.equal(log[1][2].monitorNewItems, 'none');
+});
+
+test('an artist added without an album still uses the request\'s slot; retry fills it without double-counting', async () => {
+  const { l, calls } = lib({ albumsFor: () => [] });
+  await l.onSeed('Sarah Harmer', { wanted: 'Cake' });
+  assert.deepEqual(calls.filter((c) => c[0] === 'add').map((c) => c[1]), ['Cake'], 'no second artist for the same request');
+  assert.equal(l.addsToday(), 1);
+  await l.retryAlbums();
+  assert.equal(l.addsToday(), 1, 'retry does not count again');
+  assert.equal(l.state.adds[0].album, 'Failer');
+});
+
+test('an add that Lidarr left unmonitored is re-monitored and searched again', async () => {
+  const { l } = lib();
+  const seen = [];
+  l.lidarr.ensureMonitored = async (id, album) => (seen.push([id, album]), { changed: seen.length === 1, searched: true });
+  await l.onSeed('Sarah Harmer');
+  l.state.attempted['kathleen edwards'].at -= 31 * 60e3;
+  await l.retryAlbums(); // fixes it
+  await l.retryAlbums(); // finds it monitored, older than 30 min: verified
+  await l.retryAlbums(); // no more checks
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0][1], 'Failer');
+  assert.equal(l.state.attempted['kathleen edwards'].verified, true);
+});
+
+test('ensureMonitored: monitors artist and album, searches only when the album has no files', async () => {
+  const { Lidarr } = await import('../src/lidarr.js');
+  const run = async (files) => {
+    const log = [];
+    const l = new Lidarr({ url: 'http://x', key: 'k' });
+    l.api = async (method, path) => {
+      log.push(`${method} ${path}`);
+      if (path === '/artist/9') return { id: 9, monitored: false };
+      if (path.startsWith('/album?')) return [{ id: 3, title: 'Lucid', statistics: { trackFileCount: files } }];
+      return {};
+    };
+    return { r: await l.ensureMonitored(9, 'Lucid'), log };
+  };
+  const a = await run(0);
+  assert.deepEqual(a.r, { changed: true, searched: true });
+  assert.ok(a.log.includes('POST /command'));
+  const b = await run(10);
+  assert.deepEqual(b.r, { changed: true, searched: false });
+});
