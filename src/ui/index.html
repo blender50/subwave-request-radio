@@ -604,19 +604,30 @@ function describe(e) {
     case 'library gaps': return `Missing near ${esc(e.seed)}: <span class="why">${esc((e.missing || []).join(', '))}</span>`;
     case 'show started': case 'show ended': return `${e.msg === 'show started' ? 'Show started' : 'Show ended'} <span class="why">${esc(e.show?.name || '')}</span>`;
     case 'removed our pick': return `Removed ${esc(e.track)} <span class="why">(${esc(e.why)})</span>`;
+    case 'dj says': return `DJ: “${esc(e.text)}”`;
+    case 'asking for requests': return `Asked for requests <span class="why">(${esc(e.quietTracks)} quiet tracks)</span>`;
     case 'settings changed': return `Settings changed <span class="why">${esc((e.keys || []).join(', '))}</span>`;
     default: return esc(e.msg) + (e.err ? ` <span class="why">${esc(e.err)}</span>` : '');
   }
 }
 let es;
+const seenEvents = new Set(); // the server replays recent lines on every (re)connect
 function connectFeed() {
   if (es) es.close();
   es = new EventSource('/ui/api/events');
   es.onopen = () => ($('#feed-status').textContent = 'Live');
-  es.onerror = () => ($('#feed-status').textContent = 'Reconnecting…');
+  es.onerror = () => {
+    $('#feed-status').textContent = 'Reconnecting…';
+    // A browser gives up for good when the stream answers with an error (after a sidecar restart the
+    // session is gone): check the session (showing the sign-in if needed), then open a new stream.
+    if (es.readyState === EventSource.CLOSED) setTimeout(async () => { try { const s = await api('/session'); s.loggedIn ? connectFeed() : showLogin(); } catch {} }, 3000);
+  };
   es.onmessage = (m) => {
     const e = JSON.parse(m.data);
     if (/^web UI (request|login)/.test(e.msg)) return;
+    const key = `${e.t}|${e.msg}|${e.artist || ''}|${e.title || ''}|${e.text || ''}`;
+    if (seenEvents.has(key)) return;
+    seenEvents.add(key);
     const feed = $('#feed');
     if (feed.querySelector('.empty')) feed.innerHTML = '';
     const row = document.createElement('div');
