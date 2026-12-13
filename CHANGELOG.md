@@ -4,17 +4,19 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
-### Fixed
-- **The same artist could play twice in a row** when both queue slots were filled at once: the second pick was chosen before the first aired, so the "tracks before an artist can repeat" rule didn't see it. Our picks still waiting in the queue now count as the most recent plays. (Seen on a Canadian run: two Blue Rodeo tracks back to back.)
+## [0.4.0] - 2026-12-12
 
 ### Added
-- **Genre requests.** "Some jazz", "blues radio" or "new wave music" turns the show into Jazz (Blues, New Wave) radio, from the library genre with that exact name, when it has at least 15 tracks. An artist with that exact name still wins.
-- **Christmas radio.** "Christmas music", "xmas songs", "holiday music" or "carols" plays Christmas tracks: Christmas genre tags, tracks on Christmas albums and clearly Christmas titles. "Canadian Christmas" keeps a country run to Christmas songs. A bare "Holiday" is still treated as a song title.
-- **Web UI for country and genre runs:** the steering buttons that weight one artist are disabled (only "More like this track" applies), the share gauge reads "every artist", and Activity shows each pool's size ("Christmas pool: 140 tracks"). Pick sources read `country:sound`, `genre:style` and so on.
-- **No Christmas songs out of season.** Outside `CHRISTMAS_SEASON` (default 11-15..12-31), Christmas tracks are kept out of every other run unless someone asks for Christmas music or a Christmas song by name. Settings → Christmas, or `CHRISTMAS_OFF_SEASON` / `CHRISTMAS_SEASON`.
 - **Country requests.** "Some Canadian music", "music from Australia", "CanCon" or "Aussie rock" turns the show into Canadian (Australian, …) radio: library artists from that country, each pick a sound-alike of the one before. A style word ("Canadian rock") narrows it when the library has enough tracks in that style. The DJ says "We're on Canadian radio now." A band named after a country (America, Japan) still wins when it's in the library.
 - **Artist countries from MusicBrainz**, built in the background (one lookup a second, retrying when MusicBrainz is busy), kept in `data/countries.json` and checked every 3 hours for new artists (Lidarr's adds reach Navidrome at once; with nothing new a check costs one Navidrome call). Artists without a MusicBrainz id are matched by exact name, only when every match agrees. Fix any by hand in Settings → Show or `COUNTRY_FIXES` (`Sarah Harmer=CA; Air=FR`).
+- **Genre requests.** "Some jazz", "blues radio" or "new wave music" turns the show into Jazz (Blues, New Wave) radio, from the library genre with that exact name, when it has at least 15 tracks. An artist with that exact name still wins.
+- **Christmas radio.** "Christmas music", "xmas songs", "holiday music" or "carols" plays Christmas tracks: Christmas genre tags, tracks on Christmas albums and clearly Christmas titles. "Canadian Christmas" keeps a country run to Christmas songs. A bare "Holiday" is still treated as a song title.
+- **No Christmas songs out of season.** Outside `CHRISTMAS_SEASON` (default 11-15..12-31), Christmas tracks are kept out of every other run unless someone asks for Christmas music or a Christmas song by name. Settings → Christmas, or `CHRISTMAS_OFF_SEASON` / `CHRISTMAS_SEASON`.
+- **Web UI for country and genre runs:** the steering buttons that weight one artist are disabled (only "More like this track" applies), the share gauge reads "every artist", and Activity shows each pool's size ("Christmas pool: 140 tracks"). Pick sources read `country:sound`, `genre:style` and so on.
 - **App icon** (`docs/icon.png`, `docs/icon.svg`), shown for the container on Unraid's Docker page through the `net.unraid.docker.icon` label.
+
+### Fixed
+- **The same artist could play twice in a row** when both queue slots were filled at once: the second pick was chosen before the first aired, so the "tracks before an artist can repeat" rule didn't see it. Our picks still waiting in the queue now count as the most recent plays. (Seen on a Canadian run: two Blue Rodeo tracks back to back.)
 
 ## [0.3.0] - 2026-12-12
 
@@ -65,7 +67,8 @@ First public release.
 - **SUB/WAVE skill** (`request-radio`), so the DJ's own links know what the show is built around.
 - **Deployment:** Docker Compose for any host, with Unraid notes, a fully commented `.env.example`, and an MIT licence.
 
-[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/blender50/subwave-request-radio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/blender50/subwave-request-radio/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/blender50/subwave-request-radio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/blender50/subwave-request-radio/releases/tag/v0.1.0
