@@ -211,7 +211,7 @@ Name it **Request Radio** (it must match `SHOW_MATCH`). Set a brief, and leave t
 
 ### On Unraid (Compose Manager)
 
-Clone into `/mnt/user/appdata/subwave-request-radio/app`. In Docker → Compose → Add New Stack, name it `subwave-request-radio` and set Compose Source to **External folder** pointing at that path. In its `.env` set `PUID=99`, `PGID=100` and `DATA_PATH=/mnt/user/appdata/subwave-request-radio/data` (create it and `chown 99:100` it first). When updating from a shell, pass the stack's project name so Compose recreates the same container: `docker compose -p subwave-request-radio pull && docker compose -p subwave-request-radio up -d`.
+Clone into `/mnt/user/appdata/subwave-request-radio/app`. In Docker → Compose → Add New Stack, name it `subwave-request-radio` and set Compose Source to **External folder** pointing at that path. In its `.env` set `PUID=99`, `PGID=100` and `DATA_PATH=/mnt/user/appdata/subwave-request-radio/data` (create it and `chown 99:100` it first). Outside Compose, `docker run` works too: pass `-e PUID=99 -e PGID=100` and the container hands `/data` to that user and runs as it. When updating from a shell, pass the stack's project name so Compose recreates the same container: `docker compose -p subwave-request-radio pull && docker compose -p subwave-request-radio up -d`.
 
 ## Tuning
 

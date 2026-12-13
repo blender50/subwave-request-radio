@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- **PUID / PGID as environment variables.** Started as root with `PUID` set (an Unraid template, or `docker run -e PUID=99 -e PGID=100`), the container gives its data folder to that user and drops to it before starting. Compose's `user: PUID:PGID` works as before.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
