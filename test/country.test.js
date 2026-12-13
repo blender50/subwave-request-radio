@@ -184,7 +184,7 @@ test('country with nothing in the library: the DJ says so and nothing changes', 
   assert.equal(store.state.seed, null);
   await engine.onWebhook({ event: 'track.play', sourceTrackId: 'x', title: 'x', artist: 'x' });
   await engine.chain;
-  assert.ok(said.some((s) => /nothing Swedish in the stacks/.test(s)), said.join(' | '));
+  assert.ok(said.some((s) => /not enough Swedish in the stacks/.test(s)), said.join(' | '));
 });
 
 test('a band named after a country wins when it is in the library', async () => {

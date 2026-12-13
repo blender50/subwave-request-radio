@@ -3,6 +3,7 @@ import { parseIntent } from './intent.js';
 import { showMatches } from './subwave.js';
 import { norm } from './navidrome.js';
 import { log } from './log.js';
+import { isChristmas } from './seasonal.js';
 
 const MAX_PLAYED = 500;
 
@@ -137,10 +138,11 @@ export class Engine {
       pending.state = 'booth'; // mood/genre asks: let the booth handle it, seed unchanged
     } else {
       const hit = await this.resolve(intent);
-      if (!hit && intent.kind === 'country') {
+      if (!hit && (intent.kind === 'country' || intent.kind === 'genre')) {
         // Nothing from there in the library (or the country map isn't built yet): say so, keep the run.
         pending.state = 'booth';
-        this.announce(`I looked, but there's nothing ${intent.countryName} in the stacks yet. Send me an artist instead and I'll build around it.`);
+        const what = intent.kind === 'country' ? intent.countryName : 'Christmas';
+        this.announce(`I looked, but there's not enough ${what} in the stacks for a run. Send me an artist instead and I'll build around it.`);
       } else if (hit) {
         pending.state = 'hit';
         // A run started from the web UI changes direction now, as a DJ would: our picks from the old
@@ -175,7 +177,12 @@ export class Engine {
       }
       const artists = this.countries?.artistsIn(intent.country) || [];
       if (!artists.length) return null;
-      return { mode: 'country', country: intent.country, countryName: intent.countryName, style: intent.style || null, artist: null };
+      const christmas = /^(christmas|xmas|holiday|carols)$/.test(intent.style || '');
+      return { mode: 'country', country: intent.country, countryName: intent.countryName, style: christmas ? 'Christmas' : intent.style || null, christmas, artist: null };
+    }
+    if (intent.kind === 'genre') {
+      const g = await this.picker.matchGenre(intent.genre).catch(() => null);
+      return g ? { mode: 'genre', genre: g.genre, genres: g.genres, christmas: g.christmas, artist: null } : null;
     }
     if (intent.kind === 'artist' || (intent.kind === 'name' && intent.adjust)) {
       const a = await this.nd.findArtist(intent.artist || intent.name);
@@ -183,15 +190,21 @@ export class Engine {
       if (intent.kind === 'artist') return null;
     }
     if (intent.kind === 'name') {
+      // An artist by that exact name first, then a library genre ("some jazz", "blues radio"), then a
+      // near-miss artist name, then a song.
       const a = await this.nd.findArtist(intent.name);
+      if (a && norm(a.name) === norm(intent.name)) return { mode: 'artist', artist: a.name, artistId: a.id };
+      const g = await this.picker.matchGenre?.(intent.name).catch(() => null);
+      if (g) return { mode: 'genre', genre: g.genre, genres: g.genres, christmas: g.christmas, artist: null };
       if (a) return { mode: 'artist', artist: a.name, artistId: a.id };
       const s = await this.nd.findSong(intent.name);
-      if (s) return { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title };
+      if (s) return { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, christmas: isChristmas(s) };
       return null;
     }
     if (intent.kind === 'song') {
       const s = await this.nd.findSong(intent.title, intent.artist);
-      if (s) return { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title };
+      // A Christmas song asked for by name brings its Christmas neighbours with it, in any month.
+      if (s) return { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, christmas: isChristmas(s) };
     }
     return null;
   }
@@ -207,9 +220,9 @@ export class Engine {
     log.info('seed', { seed: this.st.seed, share: this.st.share });
     // Off the critical path: note (and maybe fetch) close relatives the library is missing.
     // For a missing artist, look for gaps around *that* artist, not the stand-in.
-    if (this.librarian && !test && seed.mode !== 'country') this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null }).catch(() => {});
+    if (this.librarian && !test && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null }).catch(() => {});
     if (!announce) return;
-    const name = seed.mode === 'artist' ? seed.artist : seed.mode === 'country' ? `${seed.countryName}${seed.style ? ` ${seed.style}` : ''} music` : `"${seed.title}" by ${seed.artist}`;
+    const name = seed.mode === 'artist' ? seed.artist : seed.mode === 'country' ? `${seed.countryName}${seed.style ? ` ${seed.style}` : ''} music` : seed.mode === 'genre' ? `${seed.genre} music` : `"${seed.title}" by ${seed.artist}`;
     // A run started from the web UI is a studio pick: credit it as one, never as a listener's request.
     const credit = who && !studio ? ` Thanks for the request, ${who}.` : '';
     const lead = who && studio ? `${who} in the studio picked ${name}. ` : '';
@@ -246,7 +259,8 @@ export class Engine {
       (h.mode === 'artist' && norm(e.artist) === norm(h.artist)) ||
       (h.mode === 'song' && e.sourceTrackId && e.sourceTrackId === h.trackId) ||
       // Country runs: our first pick airing (or anything from that country the booth played).
-      (h.mode === 'country' && ((e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId)) || this.countries?.countryOf(e.artist) === h.country));
+      (h.mode === 'country' && ((e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId)) || this.countries?.countryOf(e.artist) === h.country)) ||
+      (h.mode === 'genre' && e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId));
     if (isIt) {
       const viaPlaceholder = h.placeholder && norm(e.artist) === norm(h.placeholder.from);
       this.announce(viaPlaceholder ? h.placeholder.text : h.text);
@@ -274,8 +288,8 @@ export class Engine {
       st.reseedFromCurrent = who || true;
       return;
     }
-    if (st.seed.mode === 'country') {
-      // A country run has no single artist to weight; only "more like this" (handled above) applies.
+    if (st.seed.mode === 'country' || st.seed.mode === 'genre') {
+      // A country or genre run has no single artist to weight; only "more like this" (above) applies.
       log.info('steer ignored for a country run', { adjust });
       return;
     }
@@ -619,6 +633,7 @@ export class Engine {
     const s = this.st.seed;
     if (!s) return 'requests-open';
     if (s.mode === 'country') return `${s.countryName}${s.style ? ` ${s.style}` : ''} radio`;
+    if (s.mode === 'genre') return `${s.genre} radio`;
     return s.mode === 'artist' ? `${s.artist} radio` : `"${s.title}" radio`;
   }
 
@@ -628,7 +643,7 @@ export class Engine {
       showActive: st.showActive,
       mode: st.seed ? st.seed.mode : 'open',
       label: st.showActive ? this.label() : null,
-      seed: st.seed && { artist: st.seed.artist || null, title: st.seed.title || null, country: st.seed.country || null, requestedBy: st.seed.requestedBy || null },
+      seed: st.seed && { artist: st.seed.artist || null, title: st.seed.title || null, country: st.seed.country || null, genre: st.seed.genre || null, requestedBy: st.seed.requestedBy || null },
       artistShare: st.share,
       songCloseness: st.topN,
       tracksSinceSeed: st.sinceSeed,

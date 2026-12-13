@@ -40,6 +40,11 @@ export class Navidrome {
     return r.searchResult3?.artist || [];
   }
 
+  async searchSongs(query, count = 200) {
+    const r = await this.call('search3', { query, songCount: count, artistCount: 0, albumCount: 0 });
+    return (r.searchResult3?.song || []).map(song);
+  }
+
   async findSong(title, artist) {
     const r = await this.call('search3', { query: `${title}`, songCount: 20, artistCount: 0, albumCount: 0 });
     const songs = r.searchResult3?.song || [];
@@ -93,8 +98,8 @@ export class Navidrome {
     return (r.genres?.genre || []).map((g) => ({ name: g.value, songs: g.songCount || 0 }));
   }
 
-  async songsByGenre(genre, count = 100) {
-    const r = await this.call('getSongsByGenre', { genre, count });
+  async songsByGenre(genre, count = 100, offset = 0) {
+    const r = await this.call('getSongsByGenre', { genre, count, offset });
     return (r.songsByGenre?.song || []).map(song);
   }
 

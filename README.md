@@ -5,6 +5,7 @@ the station's normal rotation, and the DJ invites requests:
 - **Request an artist** and the show becomes **&lt;artist&gt; radio**: that artist plus similar artists.
 - **Request a song** and it becomes radio built around **that song's sound**, from any artist.
 - **Ask for a country** ("some Canadian music", "Aussie rock") and it becomes **Canadian radio**: artists from that country, picked to flow.
+- **Ask for a genre** ("some jazz", "Christmas music") and it becomes **Jazz radio** or **Christmas radio**.
 
 It stays that way until the next request.
 
@@ -36,6 +37,9 @@ It runs as a small sidecar container next to SUB/WAVE and talks to it over its A
 | `more like this` | Reseeds from whatever is on air |
 | `some Canadian music` / `music from Australia` / `CanCon` | Canadian (Australian, …) radio: library artists from that country |
 | `Canadian rock` / `British synth pop` | The same, kept to that style when the library has at least five tracks in it |
+| `some jazz` / `blues radio` / `new wave music` | Genre radio, from the library genre with that exact name (at least 15 tracks; otherwise the booth handles it) |
+| `Christmas music` / `xmas songs` / `carols` | Christmas radio, any time of year |
+| `Canadian Christmas` | Canadian artists, Christmas songs only |
 
 Requests are parsed by plain rules first. If you set `INTENT_LLM_URL` (any OpenAI-compatible endpoint, such as Ollama), requests the rules can't handle go to `INTENT_MODEL`. Point it at the model your DJ already uses and Ollama never has to swap models. Without it, the rules alone are used.
 
@@ -85,6 +89,8 @@ The sidecar fills both slots (`QUEUE_AHEAD=2`) as soon as they open, so the stat
   - **Where artists are from** comes from MusicBrainz: the country on the artist's MusicBrainz id (Navidrome supplies it), or its region ("CA-ON" → Canada). Artists without an id are found by exact-name search, used only when every exact match agrees on the country. Built in the background at about one lookup a second after start-up, kept in `data/countries.json`, and checked every 3 hours for new artists.
   - **Fix an artist by hand** in Settings → Show (or `COUNTRY_FIXES`): `Sarah Harmer=CA; Air=FR`. A fix wins over MusicBrainz.
   - A band named after a country (America, Japan) wins over the country if it's in the library.
+- **Genre radio:** tracks tagged with that library genre (an artist with that exact name wins: "Blues" the band over the blues). Picked the same way as country radio.
+- **Christmas:** Christmas radio draws on Christmas genre tags, tracks on Christmas albums, and clearly Christmas titles ("Jingle Bells", "Silent Night"). **Outside the season** (`CHRISTMAS_SEASON`, default 11-15..12-31), Christmas tracks are kept out of every other run, so a Johnny Cash run in July never lands on "Silent Night". Asking for Christmas music, or for a Christmas song by name, plays it any time. Turn this off with `CHRISTMAS_OFF_SEASON=false` or in Settings → Christmas. It applies to the sidecar's picks only; the station's own picker is SUB/WAVE's.
 - **Song radio:** the requested song, then CLAP sound-alikes **re-ranked** by genre overlap and artist similarity. Sound alone would happily follow Morcheeba with Stone Temple Pilots.
 
 ### Talking

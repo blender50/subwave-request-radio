@@ -1,6 +1,7 @@
 import { fetchJson } from './http.js';
 import { log } from './log.js';
 import { countryWord, countryAdjective } from './countries.js';
+import { CHRISTMAS_WORDS } from './seasonal.js';
 
 // Turn a free-text request into an intent.
 //   { kind: 'steer', adjust }                         "even more", "mix it up", "more like this"
@@ -8,6 +9,9 @@ import { countryWord, countryAdjective } from './countries.js';
 //   { kind: 'song', title, artist? }                  "Houdini by Foster the People"
 //   { kind: 'name', name, adjust? }                   "play Foster the People" — artist or song, resolved against the library
 //   { kind: 'country', country, countryName, style? } "some Canadian music", "Aussie rock" — artists from a country
+//   { kind: 'genre', genre: 'christmas' }             "Christmas music", "holiday songs", "carols"
+// (Other genres — "some jazz", "blues radio" — arrive as 'name' and are matched against the
+// library's genre tags when no artist has that exact name.)
 //   { kind: 'unknown' }
 // adjust ∈ just | more | less | like-this | closer | looser
 
@@ -55,6 +59,11 @@ export function parseRules(raw) {
   if (/^(stick |stay |keep it )?(closer|tighter)( to (that|this|the) (sound|vibe))?$/.test(t)) return { kind: 'steer', adjust: 'closer' };
   if (/^(loosen( it)? up|looser|go wider|branch out|wider)$/.test(t)) return { kind: 'steer', adjust: 'looser' };
 
+  // Christmas music. A bare "holiday" is a song title (Madonna, Green Day), so it needs a noun.
+  const bare = t.replace(/^(just|only|all|more|nothing but|something|anything)\s+/, '');
+  const noun = bare.replace(NOUN, '');
+  if (CHRISTMAS_WORDS.test(noun) && (noun !== 'holiday' || noun !== bare)) return { kind: 'genre', genre: 'christmas' };
+
   // Artists from a country ("Canadian radio", "music from Canada", "Aussie rock").
   const c = parseCountry(t);
   if (c) return c;
@@ -83,8 +92,8 @@ export function parseRules(raw) {
 
 // Styles a listener might put after a country word. Anything else after it isn't a country request
 // ("Canadian Football" is not a style).
-const STYLE = /^(rock|pop|folk|country|indie|punk|metal|hip hop|rap|jazz|blues|soul|r ?n ?b|r and b|electronic|dance|alternative|alt rock|new wave|synth ?pop|singer songwriter|reggae|hard rock|classic rock|indie rock|indie pop|folk rock|roots)$/;
-const NOUN = /\s+(music|artists?|bands?|acts?|songs?|stuff|tunes|tracks|radio|content|hits|ones?)$/;
+const STYLE = /^(christmas|xmas|holiday|carols|rock|pop|folk|country|indie|punk|metal|hip hop|rap|jazz|blues|soul|r ?n ?b|r and b|electronic|dance|alternative|alt rock|new wave|synth ?pop|singer songwriter|reggae|hard rock|classic rock|indie rock|indie pop|folk rock|roots)$/;
+const NOUN = /\s+(music|artists?|bands?|acts?|songs?|stuff|tunes|tracks|radio|content|hits|ones?|classics)$/;
 
 export function parseCountry(t) {
   let s = t.replace(/^(just|only|all|more|nothing but|something|anything)\s+/, '').replace(/^(from|out of)\s+/, '');

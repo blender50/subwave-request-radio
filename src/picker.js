@@ -1,6 +1,10 @@
 import { norm } from './navidrome.js';
 import { log } from './log.js';
 import { libraryGenresFor } from './similar.js';
+import { isChristmas, inSeason } from './seasonal.js';
+
+const GENRE_MIN_TRACKS = 15; // fewer and a genre run would loop: leave the request to the booth
+const XMAS_SEARCHES = ['christmas', 'xmas', 'santa', 'jingle', 'sleigh', 'mistletoe', 'rudolph', 'reindeer', 'noel', 'silent night', 'holy night', 'deck the hall', 'feliz navidad', 'drummer boy', 'wonderland', 'let it snow', 'joy to the world', 'carol of the bells'];
 
 // Chooses the next track for the current seed. WWARDJD: shape the run, don't loop, don't jar.
 export class Picker {
@@ -11,6 +15,16 @@ export class Picker {
     this.sim = similar;
     this.shaping = shaping;
     this.cache = new Map(); // per-seed candidate pools
+    this.genrePools = new Map(); // genre/Christmas pools, kept across seeds for half an hour
+    this.now = () => new Date();
+  }
+
+  // WWARDJD: no Christmas songs outside the season, unless the run is a Christmas request.
+  offSeason(st, t) {
+    const sh = this.shaping;
+    if (sh.christmasOffSeason === false || st.seed?.christmas) return false;
+    if (inSeason(sh.christmasSeason, this.now())) return false;
+    return isChristmas(t);
   }
 
   clearCache() {
@@ -27,6 +41,10 @@ export class Picker {
     const seed = st.seed;
     if (!seed) return null;
     if (seed.mode === 'country') return this.nextCountry(st);
+    if (seed.mode === 'genre') {
+      const pool = await this.genrePool(seed);
+      return this.nextFromPool(st, pool, 'genre');
+    }
     return seed.mode === 'artist' ? this.nextArtist(st) : this.nextSong(st);
   }
 
@@ -35,25 +53,69 @@ export class Picker {
   async nextCountry(st) {
     const seed = st.seed;
     const pool = await this.memo(`country:${seed.country}:${seed.style || ''}`, () => this.countryPool(seed));
+    return this.nextFromPool(st, pool, 'country');
+  }
+
+  // A run over a fixed pool of tracks (a country, a genre, Christmas), picked to flow.
+  async nextFromPool(st, pool, tag) {
     if (!pool.length) return null;
     const byId = new Map(pool.map((t) => [t.id, t]));
     const ref = st.queuedByUs.at(-1)?.id || st.lastPlayId || null;
     if (ref) {
       const r = await this.sw.similarTracks(ref, 100).catch(() => ({ results: [] }));
       const near = (r.results || []).map((x) => byId.get(x.id)).filter((t) => t && this.eligible(st, t));
-      if (near.length) return { track: near[Math.floor(Math.random() * Math.min(near.length, 3))], source: 'country:sound' };
+      if (near.length) return { track: near[Math.floor(Math.random() * Math.min(near.length, 3))], source: `${tag}:sound` };
     }
     const refSong = ref ? await this.nd.getSong(ref).catch(() => null) : null;
     const refGenres = new Set((refSong?.genres || []).map(norm));
     for (const relaxed of [false, true]) {
-      const ok = pool.filter((t) => (relaxed ? !st.playedIds.includes(t.id) : this.eligible(st, t)));
+      const ok = pool.filter((t) => (relaxed ? !st.playedIds.includes(t.id) && !this.offSeason(st, t) : this.eligible(st, t)));
       if (!ok.length) continue;
       const scored = shuffle(ok).map((t) => ({ t, s: (t.genres || []).filter((g) => refGenres.has(norm(g))).length }));
       scored.sort((a, b) => b.s - a.s);
       const top = scored.filter((x) => x.s === scored[0].s);
-      return { track: top[0].t, source: (relaxed ? 'country-relaxed:' : 'country:') + (scored[0].s ? 'genre' : 'any') };
+      return { track: top[0].t, source: `${tag}${relaxed ? '-relaxed' : ''}:${scored[0].s ? 'genre' : 'any'}` };
     }
     return null;
+  }
+
+  // A library genre for what the listener asked ("jazz", "blues radio", "new wave music"): an exact
+  // match on the library's own genre names, with enough tracks to make a run. Christmas is its own
+  // pool (genre tags, Christmas albums and clearly Christmas titles).
+  async matchGenre(name) {
+    const k = norm(String(name).replace(/\s+(music|songs?|tunes|radio|stuff|tracks|hits|classics)$/i, ''));
+    if (!k) return null;
+    if (k === 'christmas') {
+      const pool = await this.genrePool({ christmas: true });
+      return pool.length >= GENRE_MIN_TRACKS ? { genre: 'Christmas', genres: [], christmas: true, tracks: pool.length } : null;
+    }
+    const w = await this.genreWeights();
+    const names = [...w.names.entries()].filter(([key]) => key === k).map(([, n]) => n);
+    const tracks = names.reduce((a, n) => a + (w.count.get(norm(n)) || 0), 0);
+    return names.length && tracks >= GENRE_MIN_TRACKS ? { genre: names[0], genres: names, christmas: false, tracks } : null;
+  }
+
+  async genrePool(seed) {
+    const key = seed.christmas ? 'christmas' : `genre:${(seed.genres || []).join('|')}`;
+    const hit = this.genrePools.get(key);
+    if (hit && Date.now() - hit.at < 30 * 60e3) return hit.pool;
+    const out = new Map();
+    const names = seed.christmas ? (await this.nd.genres().catch(() => [])).map((g) => g.name).filter((n) => isChristmas({ genres: [n] })) : seed.genres || [];
+    for (const g of names) {
+      // Big genres (Rock: thousands of tracks) are capped; the sound-alike step narrows them anyway.
+      for (let offset = 0; offset < 2000; offset += 500) {
+        const page = await this.nd.songsByGenre(g, 500, offset).catch(() => []);
+        for (const t of page) out.set(t.id, t);
+        if (page.length < 500) break;
+      }
+    }
+    if (seed.christmas) {
+      for (const q of XMAS_SEARCHES) for (const t of await this.nd.searchSongs(q, 200).catch(() => [])) if (isChristmas(t)) out.set(t.id, t);
+    }
+    const pool = [...out.values()];
+    log.info('genre pool', { genre: seed.christmas ? 'Christmas' : seed.genres, tracks: pool.length });
+    this.genrePools.set(key, { at: Date.now(), pool });
+    return pool;
   }
 
   // Every library track by an artist from the seed's country (narrowed to the asked-for style when
@@ -74,15 +136,18 @@ export class Picker {
     let pool = [...out.values()];
     if (seed.style) {
       const want = norm(seed.style);
-      const styled = pool.filter((t) => (t.genres || []).some((g) => norm(g).includes(want)));
+      const styled = seed.christmas ? pool.filter(isChristmas) : pool.filter((t) => (t.genres || []).some((g) => norm(g).includes(want)));
       log.info('country pool', { country: seed.country, style: seed.style, artists: artists.length, tracks: pool.length, inStyle: styled.length });
-      if (styled.length >= 5) pool = styled;
+      // Christmas is a hard filter ("Canadian Christmas" must never drift into the rest of the catalogue);
+      // an ordinary style only applies when it leaves enough to work with.
+      if (seed.christmas || styled.length >= 5) pool = styled;
     } else log.info('country pool', { country: seed.country, artists: artists.length, tracks: pool.length });
     return pool;
   }
 
   eligible(st, t, { allowSeedArtist = true } = {}) {
     if (!t?.id || st.playedIds.includes(t.id)) return false;
+    if (this.offSeason(st, t)) return false;
     const a = norm(t.artist);
     if (!allowSeedArtist && st.seed && a === norm(st.seed.artist)) return false;
     // Keep non-seed artists from bunching up. Our picks still waiting in the queue count as the most
@@ -135,7 +200,7 @@ export class Picker {
     const ranked = await this.memo(`cands:${st.seed.artistId}`, () => this.scoreCandidates(st));
     for (const relaxed of [false, true]) {
       const ok = ranked.filter((c) =>
-        relaxed ? c.id && !st.playedIds.includes(c.id) : this.eligible(st, c, { allowSeedArtist: false }),
+        relaxed ? c.id && !st.playedIds.includes(c.id) && !this.offSeason(st, c) : this.eligible(st, c, { allowSeedArtist: false }),
       );
       if (ok.length) {
         const c = ok[Math.floor(Math.random() * Math.min(ok.length, 4))]; // variety among the best few

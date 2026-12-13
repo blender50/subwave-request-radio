@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from './log.js';
+import { SEASON_PATTERN } from './seasonal.js';
 
 // Settings that can be changed from the web UI while running. Each one is a path into the live
 // config object, so a change takes effect at once. Saved overrides live in data/settings.json and
@@ -20,6 +21,10 @@ export const TUNABLES = [
   { key: 'shaping.maxSeedOnly', group: 'Artist radio', label: 'Extra tracks by the requested artist when nothing similar is found', type: 'int', min: 0, max: 10, help: 'Then the run hands back to the station. 0 hands back right after the request.' },
   { key: 'shaping.artistGap', group: 'Artist radio', label: 'Tracks before a similar artist can repeat', type: 'int', min: 0, max: 10 },
   { key: 'shaping.songTopN', group: 'Song radio', label: 'Sound-alikes to choose from', type: 'int', min: 1, max: 50, help: 'Fewer stays closer to the requested song.' },
+
+  // Christmas
+  { key: 'shaping.christmasOffSeason', group: 'Christmas', label: 'Keep Christmas songs out of other runs outside the season', type: 'bool', help: 'Asking for Christmas music (or a Christmas song) still plays it any time.' },
+  { key: 'shaping.christmasSeason', group: 'Christmas', label: 'Christmas season', type: 'text', pattern: SEASON_PATTERN, patternHelp: 'must be MM-DD..MM-DD, e.g. 11-15..12-31', help: 'Month-day to month-day. Can wrap the new year, e.g. 12-01..01-06.' },
 
   // Queue behaviour
   { key: 'timing.queueAhead', group: 'Queue', label: 'Tracks kept queued ahead', type: 'int', min: 1, max: 3, help: '2 matches SUB/WAVE’s pair-drain.' },
@@ -136,6 +141,7 @@ export function coerce(t, v) {
       const s = String(v).trim();
       if (!s && !t.optional) bad('can’t be empty');
       if (s.length > (t.maxLength || 200)) bad('is too long');
+      if (t.pattern && !t.pattern.test(s)) bad(t.patternHelp || 'has the wrong format');
       return s;
     }
     default:

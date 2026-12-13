@@ -109,6 +109,9 @@ export function loadConfig() {
       // Artist radio with no similar artist in the library: extra tracks by the requested artist before
       // handing back to the station's rotation.
       maxSeedOnly: num('MAX_SEED_ONLY', 1),
+      // Keep Christmas tracks out of runs outside the season, unless someone asks for Christmas.
+      christmasOffSeason: str('CHRISTMAS_OFF_SEASON', 'true') === 'true',
+      christmasSeason: str('CHRISTMAS_SEASON', '11-15..12-31'), // MM-DD..MM-DD, may wrap the new year
       promptEvery: num('PROMPT_FOR_REQUESTS_EVERY', 6), // tracks without a request before the DJ asks
     },
   };

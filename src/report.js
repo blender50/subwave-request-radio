@@ -21,7 +21,7 @@ export function buildReport(dataDir, { hours = 24, now = Date.now(), tz = proces
       (x) => (x.kind === 'request.stand-in' || x.kind === 'request.fallback') && x.text === e.text && Date.parse(x.t) >= Date.parse(e.t) && Date.parse(x.t) - Date.parse(e.t) < 15 * 60e3,
     );
     let outcome, miss = false;
-    if (e.outcome === 'hit') outcome = e.seed?.mode === 'song' ? `song radio: "${e.seed.title}" by ${e.seed.artist}` : e.seed?.mode === 'country' ? `${e.seed.countryName}${e.seed.style ? ` ${e.seed.style}` : ''} radio` : `${e.seed?.artist} radio`;
+    if (e.outcome === 'hit') outcome = e.seed?.mode === 'song' ? `song radio: "${e.seed.title}" by ${e.seed.artist}` : e.seed?.mode === 'country' ? `${e.seed.countryName}${e.seed.style ? ` ${e.seed.style}` : ''} radio` : e.seed?.mode === 'genre' ? `${e.seed.genre} radio` : `${e.seed?.artist} radio`;
     else if (e.outcome === 'steer') outcome = `steering (${e.intent?.adjust})`;
     else if (e.outcome === 'booth') outcome = 'left to the booth (mood/genre request)';
     else if (later?.kind === 'request.stand-in') ((outcome = `not in library; booth played ${later.standIn?.artist} instead`), (miss = true));

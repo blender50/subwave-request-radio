@@ -1,0 +1,178 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isChristmas, inSeason } from '../src/seasonal.js';
+import { parseRules } from '../src/intent.js';
+import { Engine } from '../src/engine.js';
+import { Picker } from '../src/picker.js';
+import { Store } from '../src/state.js';
+import { setLevel } from '../src/log.js';
+
+setLevel(process.env.LL || 'error');
+
+// ---------- what counts as Christmas, and when ----------
+
+test('isChristmas: tag, Christmas album, or a clearly Christmas title', () => {
+  assert.ok(isChristmas({ title: 'Anything', genres: ['Christmas Music'] }));
+  assert.ok(isChristmas({ title: 'Blue Christmas', genres: ['Rock'] }));
+  assert.ok(isChristmas({ title: 'Ring of Fire', album: 'Classic Christmas' }));
+  assert.ok(isChristmas({ title: 'Jingle Bells' }));
+  assert.ok(!isChristmas({ title: 'Holiday', album: 'Holiday', artist: 'Madonna' }), 'a "Holiday" album is not Christmas');
+  assert.ok(!isChristmas({ title: 'Ring of Fire', album: 'At Folsom Prison', genres: ['Country'] }));
+});
+
+test('inSeason: plain and wrapping seasons; a bad value hides nothing', () => {
+  const d = (m, day) => new Date(2026, m - 1, day);
+  assert.ok(inSeason('11-15..12-31', d(12, 12)));
+  assert.ok(!inSeason('11-15..12-31', d(7, 4)));
+  assert.ok(!inSeason('11-15..12-31', d(11, 14)));
+  assert.ok(inSeason('12-01..01-06', d(1, 3)));
+  assert.ok(!inSeason('12-01..01-06', d(2, 1)));
+  assert.ok(inSeason('nonsense', d(7, 4)));
+});
+
+const cases = [
+  ['play some Christmas music', { kind: 'genre', genre: 'christmas' }],
+  ['xmas songs', { kind: 'genre', genre: 'christmas' }],
+  ['holiday music', { kind: 'genre', genre: 'christmas' }],
+  ['play Holiday', { kind: 'name', name: 'Holiday' }],
+  ['Canadian Christmas', { kind: 'country', country: 'CA', countryName: 'Canadian', style: 'christmas' }],
+  ['some jazz', { kind: 'name', name: 'jazz' }],
+];
+for (const [input, want] of cases) test(`rules: ${input}`, () => assert.deepEqual(parseRules(input), want));
+
+// ---------- a small library ----------
+
+const song = (id, artist, title, genres, album = 'x') => ({ id, artist, title, artistId: `a-${artist}`, album, genres });
+const CASH = [
+  song('jc1', 'Johnny Cash', 'Ring of Fire', ['Country']),
+  song('jc2', 'Johnny Cash', 'Hurt', ['Country']),
+  song('jc3', 'Johnny Cash', 'Jackson', ['Country']),
+  song('jcx1', 'Johnny Cash', 'Silent Night', ['Country'], 'Classic Christmas'),
+  song('jcx2', 'Johnny Cash', 'Jingle Bells', ['Country']),
+  song('jcx3', 'Johnny Cash', 'The Christmas Guest', ['Christmas Music']),
+];
+const BR = [
+  song('br1', 'Blue Rodeo', 'Try', ['Country Rock']),
+  song('br2', 'Blue Rodeo', 'Lost Together', ['Country Rock']),
+  song('brx1', 'Blue Rodeo', 'Glad Tidings', ['Christmas Music'], 'A Merrie Christmas to You'),
+  song('brx2', 'Blue Rodeo', 'Christmas Is Here', ['Country Rock'], 'A Merrie Christmas to You'),
+];
+const JAZZ = Array.from({ length: 16 }, (_, i) => song(`jz${i}`, `Jazz Artist ${i % 4}`, `Jazz ${i}`, ['Jazz']));
+const XMAS_OTHERS = Array.from({ length: 12 }, (_, i) => song(`gx${i}`, `Crooner ${i % 3}`, `Winter Song ${i}`, ['Christmas Music']));
+const BLUES = Array.from({ length: 5 }, (_, i) => song(`bl${i}`, 'Blues Man', `Blues ${i}`, ['Blues']));
+const ALL = [...CASH, ...BR, ...JAZZ, ...XMAS_OTHERS, ...BLUES];
+
+function setup({ month = 7, queueAhead = 1 } = {}) {
+  const queued = [];
+  const upcoming = [];
+  const said = [];
+  const subwave = {
+    nowPlaying: async () => ({ activeShow: { id: 'rr', name: 'Request Radio' } }),
+    state: async () => ({ current: null, upcoming: [...upcoming] }),
+    queueTrack: async (t) => (queued.push(t), upcoming.push({ subsonic_id: t.id, title: t.title, artist: t.artist }), { ok: true }),
+    removeQueued: async () => ({ removed: false }),
+    say: async (text) => said.push(text),
+    similarTracks: async () => ({ results: [] }),
+  };
+  const genreCounts = new Map();
+  for (const t of ALL) for (const g of t.genres) genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+  const navidrome = {
+    findArtist: async (n) => {
+      const a = ALL.find((t) => t.artist.toLowerCase() === String(n).toLowerCase());
+      return a ? { id: a.artistId, name: a.artist } : null;
+    },
+    findSong: async (title, artist) => ALL.find((t) => t.title.toLowerCase() === String(title).toLowerCase() && (!artist || t.artist.toLowerCase() === artist.toLowerCase())) || null,
+    artistSongs: async (id) => ALL.filter((t) => t.artistId === id),
+    topSongs: async (a) => ALL.filter((t) => t.artist === a),
+    getSong: async (id) => ALL.find((t) => t.id === id) || null,
+    genres: async () => [...genreCounts].map(([name, songs]) => ({ name, songs })),
+    songsByGenre: async (g, count, offset = 0) => ALL.filter((t) => t.genres.includes(g)).slice(offset, offset + count),
+    searchSongs: async (q) => ALL.filter((t) => `${t.title} ${t.album}`.toLowerCase().includes(q.toLowerCase())),
+    similarToArtist: async () => [],
+    similarToSong: async () => [],
+  };
+  const countries = {
+    artistsIn: (c) => (c === 'CA' ? [{ name: 'Blue Rodeo', id: 'a-Blue Rodeo' }] : []),
+    countryOf: (n) => (n === 'Blue Rodeo' ? 'CA' : null),
+  };
+  const cfg = {
+    show: 'Request Radio',
+    llm: { url: '' },
+    timing: { requestMatchTimeoutS: -1, statePollS: 10, queueAhead, jitLeadS: 150, stationDeadlineS: 120 },
+    shaping: { defaultShare: 0.3, shareSteps: [0.15, 0.3, 0.5, 0.7, 1], songTopN: 8, songTopNSteps: [3, 5, 8], artistGap: 0, promptEvery: 0, christmasOffSeason: true, christmasSeason: '11-15..12-31' },
+  };
+  const store = new Store(mkdtempSync(join(tmpdir(), 'srr-g-')));
+  const picker = new Picker({ subwave, navidrome, similar: { similarArtists: async () => [], similarTracks: async () => [] }, shaping: cfg.shaping, countries });
+  picker.now = () => new Date(2026, month - 1, 10);
+  const engine = new Engine({ cfg, store, subwave, navidrome, similar: {}, picker, countries });
+  const airNext = async () => {
+    const u = upcoming.shift();
+    if (!u) return;
+    await engine.onWebhook({ event: 'track.play', sourceTrackId: u.subsonic_id, title: u.title, artist: u.artist, source: 'auto' });
+    await engine.chain;
+  };
+  const ask = async (text) => {
+    await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'pat', text });
+    await engine.chain;
+  };
+  return { engine, store, queued, said, airNext, ask };
+}
+
+test('"some jazz": Jazz radio from the library genre, nothing else', async () => {
+  const { engine, store, queued, airNext, ask } = setup();
+  await ask('some jazz');
+  assert.equal(store.state.seed?.mode, 'genre');
+  assert.equal(engine.label(), 'Jazz radio');
+  for (let i = 0; i < 5; i++) await airNext();
+  assert.ok(queued.length >= 5);
+  assert.ok(queued.every((t) => t.genres.includes('Jazz')), queued.map((t) => t.title).join(', '));
+});
+
+test('a genre with too few tracks is not turned into a run', async () => {
+  const { store, ask } = setup();
+  await ask('blues radio');
+  assert.notEqual(store.state.seed?.mode, 'genre');
+});
+
+test('Christmas music in July: asked for, so it plays — tagged, Christmas albums and titles', async () => {
+  const { engine, queued, said, airNext, ask } = setup({ month: 7 });
+  await ask('play some Christmas music');
+  assert.equal(engine.label(), 'Christmas radio');
+  for (let i = 0; i < 8; i++) await airNext();
+  assert.ok(queued.length >= 8);
+  assert.ok(queued.every(isChristmas), queued.map((t) => t.title).join(', '));
+  assert.ok(said.some((s) => /We're on Christmas radio now/.test(s)), said.join(' | '));
+});
+
+test('out of season, a Johnny Cash run leaves his Christmas songs out', async () => {
+  const { queued, airNext, ask } = setup({ month: 7 });
+  await ask('just Johnny Cash');
+  for (let i = 0; i < 2; i++) await airNext();
+  assert.equal(queued.length, 3);
+  assert.ok(queued.every((t) => !isChristmas(t)), queued.map((t) => t.title).join(', '));
+});
+
+test('in season, they are fair game', async () => {
+  const { queued, airNext, ask } = setup({ month: 12 });
+  await ask('just Johnny Cash');
+  for (let i = 0; i < 5; i++) await airNext();
+  assert.equal(queued.length, 6);
+  assert.ok(queued.some(isChristmas));
+});
+
+test('a Christmas song asked for by name in July plays', async () => {
+  const { queued, ask } = setup({ month: 7 });
+  await ask('Silent Night by Johnny Cash');
+  assert.equal(queued[0]?.id, 'jcx1');
+});
+
+test('"Canadian Christmas": Canadian artists, Christmas songs only', async () => {
+  const { engine, queued, airNext, ask } = setup({ month: 7 });
+  await ask('Canadian Christmas');
+  assert.equal(engine.label(), 'Canadian Christmas radio');
+  await airNext();
+  assert.deepEqual(queued.map((t) => t.id).sort(), ['brx1', 'brx2']);
+});
