@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- **docs/subwave-issue-ollama-thinking.md:** a draft SUB/WAVE issue. With the OpenAI-compatible provider pointed at Ollama, Chain-of-thought Off doesn't stop thinking, and a forced `tool_choice` breaks tool calls; the native Ollama provider fixes both.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
