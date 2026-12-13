@@ -599,7 +599,7 @@ $('#clear-btn').addEventListener('click', async () => {
 });
 
 // ---------- activity feed (server-sent events) ----------
-const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a request': '⇡', lidarr: '＋', 'library gaps': '…', 'show started': '■', 'show ended': '■', 'removed our pick': '✂', 'report emailed': '✉', 'run cleared': '✕', 'settings changed': '⚙' };
+const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a request': '⇡', 'moved a request to play next': '⇡', lidarr: '＋', 'library gaps': '…', 'show started': '■', 'show ended': '■', 'removed our pick': '✂', 'report emailed': '✉', 'run cleared': '✕', 'settings changed': '⚙' };
 function describe(e) {
   switch (e.msg) {
     case 'queued': return `Queued <b>${esc(e.artist)}</b> – ${esc(e.title)} <span class="why">(${esc(e.source)})</span>`;
@@ -607,6 +607,8 @@ function describe(e) {
       return `<b>${esc(e.who || 'Someone')}</b> asked: “${esc(e.text)}” <span class="why">→ ${esc(e.intent?.kind)}${e.intent?.adjust ? '/' + esc(e.intent.adjust) : ''}</span>`;
     case 'seed': return `Now <b>${esc(e.seed?.mode === 'song' ? `“${e.seed.title}” by ${e.seed.artist}` : e.seed?.mode === 'country' ? `${e.seed.countryName}${e.seed.style ? ' ' + e.seed.style : ''}` : e.seed?.mode === 'genre' ? e.seed.genre : e.seed?.artist)} radio</b>${e.share ? ` <span class="why">(${Math.round(e.share * 100)}% share)</span>` : ''}`;
     case 'made room for a request': return `Made room for ${esc(e.for)}: removed ${esc(e.removed)}`;
+    case 'moved a request to play next': return `Moved ${esc(e.for)}'s request to play next: ${esc(e.request)}${e.behind ? ` <span class="why">(behind ${esc(e.behind)})</span>` : ''}`;
+    case 'could not move request to play next': return `Couldn’t move ${esc(e.request)} to play next <span class="why">(${esc(e.reason)})</span>`;
     case 'could not move request ahead of our pick': return `Couldn’t move the request ahead of ${esc(e.pick)} <span class="why">(${esc(e.reason)})</span>`;
     case 'lidarr': return `Lidarr: <b>${esc(e.artist)}</b> → ${esc(e.result)}${e.album ? `: “${esc(e.album)}”` : ''}${e.retry ? ' <span class="why">(retry)</span>' : ''}`;
     case 'library gaps': return `Missing near ${esc(e.seed)}: <span class="why">${esc((e.missing || []).join(', '))}</span>`;
@@ -646,7 +648,7 @@ function connectFeed() {
     row.innerHTML = `<time>${hhmmss(e.t)}</time><span class="ico">${ICON[e.msg] || '·'}</span><span class="txt">${describe(e)}</span>`;
     feed.prepend(row);
     while (feed.children.length > 300) feed.lastChild.remove();
-    if (['queued', 'seed', 'made room for a request', 'show started', 'show ended', 'run cleared'].includes(e.msg)) refreshSoon();
+    if (['queued', 'seed', 'made room for a request', 'moved a request to play next', 'show started', 'show ended', 'run cleared'].includes(e.msg)) refreshSoon();
   };
 }
 let soon;

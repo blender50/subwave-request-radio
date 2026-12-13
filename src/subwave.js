@@ -73,17 +73,43 @@ export class Subwave {
     });
   }
 
-  // Undocumented admin route (routes/dj.ts): removes a not-yet-aired track by its library id.
-  // 409 { reason: 'already-playing' } once Liquidsoap has taken it; 409 'not-queued' if absent.
-  async removeQueued(id) {
+  // Remove a not-yet-aired track (DELETE /dj/queue/:trackId). With `qid` (the row's id from /state)
+  // and `expectRev` (/state's queueRev) it's a checked edit of exactly that row: SUB/WAVE answers
+  // 409 'queue-changed' with the order now if the queue moved first. Without them it removes the
+  // FIRST row with that track id, which could be a listener's request for the same track.
+  // 409 { reason: 'already-playing' } once Liquidsoap has taken it; 'not-queued' if absent.
+  async removeQueued(id, { qid = null, expectRev = null } = {}) {
     if (this.dryRun) {
-      log.info('DRY_RUN remove-queued', { id });
+      log.info('DRY_RUN remove-queued', { id, qid });
       return { removed: true, dryRun: true };
     }
+    const u = new URL(`${this.base}/dj/queue/${encodeURIComponent(id)}`);
+    if (qid) u.searchParams.set('qid', qid);
+    if (expectRev) u.searchParams.set('expectRev', expectRev);
     try {
-      return await fetchJson(`${this.base}/dj/queue/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { authorization: this.admin } });
+      const r = await fetchJson(u, { method: 'DELETE', headers: { authorization: this.admin } });
+      return { removed: true, queueRev: r?.queueRev ?? null, upcoming: r?.upcoming ?? null };
     } catch (e) {
-      if (e.status === 409) return { removed: false, reason: e.body?.reason || 'conflict' };
+      if (e.status === 409) return { removed: false, reason: e.body?.reason || 'conflict', queueRev: e.body?.queueRev ?? null, upcoming: e.body?.upcoming ?? null };
+      throw e;
+    }
+  }
+
+  // Move a queued row (SUB/WAVE 1.36+, POST /dj/queue/move): to 'next' | 'up' | 'down' | index.
+  // { ok, moved, landedAfterCommitted, queueRev, upcoming }; refusals come back as { ok: false, reason }
+  // (409 'queue-changed' with the order now). { unsupported: true } on an older SUB/WAVE.
+  async moveQueued(qid, to, expectRev) {
+    if (this.dryRun) {
+      log.info('DRY_RUN queue-move', { qid, to });
+      return { ok: true, moved: true, dryRun: true };
+    }
+    try {
+      const r = await fetchJson(`${this.base}/dj/queue/move`, { method: 'POST', headers: { authorization: this.admin }, body: { qid, to, expectRev } });
+      return { ok: true, moved: Boolean(r?.moved), landedAfterCommitted: Boolean(r?.landedAfterCommitted), queueRev: r?.queueRev ?? null, upcoming: r?.upcoming ?? null };
+    } catch (e) {
+      // A route SUB/WAVE doesn't have answers 404/405 with no reason; a refusal always names one.
+      if ((e.status === 404 || e.status === 405) && !e.body?.reason) return { ok: false, unsupported: true };
+      if (e.status >= 400 && e.status < 500) return { ok: false, reason: e.body?.reason || `http ${e.status}`, queueRev: e.body?.queueRev ?? null, upcoming: e.body?.upcoming ?? null };
       throw e;
     }
   }

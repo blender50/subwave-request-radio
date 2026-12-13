@@ -4,6 +4,12 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+### Changed
+- **Requests move to play next instead of displacing our picks** (SUB/WAVE 1.36+). When a listener's request lands behind picks of ours, the sidecar now moves the request with `POST /dj/queue/move` (`to: "next"`) in one call; our picks stay queued behind it, with no re-picking. On an older SUB/WAVE it removes our picks as before. Suggested by SUB/WAVE's maintainer in [#2550](https://github.com/perminder-klair/subwave/issues/2550).
+- **Removing our picks targets the exact queue row** (show end, a new run from the web UI): `DELETE /dj/queue/:trackId` with the row's `qid` and the queue's revision. The bare form removes the first row with that track, which could have been a listener's request for the same song. A queue that changed mid-edit is retried once against the new order.
+
 ## [0.5.2] - 2026-12-13
 
 ### Fixed
@@ -86,7 +92,8 @@ First public release.
 - **SUB/WAVE skill** (`request-radio`), so the DJ's own links know what the show is built around.
 - **Deployment:** Docker Compose for any host, with Unraid notes, a fully commented `.env.example`, and an MIT licence.
 
-[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/blender50/subwave-request-radio/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/blender50/subwave-request-radio/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/blender50/subwave-request-radio/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/blender50/subwave-request-radio/compare/v0.4.0...v0.5.0

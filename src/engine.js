@@ -478,35 +478,75 @@ export class Engine {
   }
 
   // Remove every pick of ours that hasn't started playing (409s — already playing — are left alone).
+  // Each one goes by its own queue row (qid + the queue's revision, SUB/WAVE 1.36+), so a listener's
+  // request for the same track, or a track you queued by hand, is never the row that goes.
   async clearOurPicks(why) {
+    let state = await this.sw.state().catch(() => null);
     for (const q of [...this.st.queuedByUs]) {
-      const r = await this.sw.removeQueued(q.id).catch((e) => ({ removed: false, reason: e.message }));
+      let r = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const row = state && ourRow(state, q);
+        if (!row?.qid || !state.queueRev) break;
+        r = await this.sw.removeQueued(q.id, { qid: row.qid, expectRev: state.queueRev }).catch((e) => ({ removed: false, reason: e.message }));
+        if (r.queueRev) state = { ...state, queueRev: r.queueRev, upcoming: r.upcoming || state.upcoming };
+        if (r.reason !== 'queue-changed') break; // the order moved under us: try once more against the new one
+      }
+      // An older SUB/WAVE (no qid in /state): the bare delete, which removes the first row with that track.
+      if (!r) r = await this.sw.removeQueued(q.id).catch((e) => ({ removed: false, reason: e.message }));
       if (r.removed) log.info('removed our pick', { why, track: `${q.artist} – ${q.title}` });
     }
     this.st.queuedByUs = [];
   }
 
   // WWARDJD: a request plays next. If the booth's track for a request sits behind picks of ours that
-  // haven't started, take ours out (SUB/WAVE's DELETE /dj/queue/:trackId) so it moves up; they go
-  // back in the pool and the normal refill queues behind the request.
+  // haven't started, move the request to play next (SUB/WAVE 1.36+: POST /dj/queue/move, to 'next'):
+  // one call, and our picks keep their places behind it. On an older SUB/WAVE, take ours out instead
+  // (DELETE /dj/queue/:trackId); they go back in the pool and the refill queues behind the request.
   async promoteRequests(state) {
     if (this.cfg.timing.promoteRequests === false) return false;
     const st = this.st;
     const upcoming = state.upcoming || [];
     const idOf = (u) => u.subsonic_id || u.id || null;
     const isOurs = (u) => st.queuedByUs.some((q) => (idOf(u) && q.id === idOf(u)) || sameTrack(q, u));
-    let removed = false;
+    let changed = false;
     for (const p of st.pending) {
       if (p.promoted || p.state === 'steer' || p.awaitBooth) continue;
       const at = upcoming.findIndex((u) => sameRequester(u.requestedBy, p.requestedBy) && !isOurs(u));
       if (at < 0) continue;
       p.promoted = true;
-      for (const u of upcoming.slice(0, at).filter(isOurs)) {
+      const ahead = upcoming.slice(0, at).filter(isOurs);
+      if (!ahead.length) continue;
+      const req = upcoming[at];
+
+      if (req.qid && state.queueRev && this.sw.moveQueued && !this.moveUnsupported) {
+        let rev = state.queueRev;
+        let r = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          r = await this.sw.moveQueued(req.qid, 'next', rev).catch((e) => ({ ok: false, reason: e.message }));
+          if (r.reason !== 'queue-changed' || !r.queueRev) break;
+          rev = r.queueRev; // the order moved under us: try once more against the new one
+        }
+        if (r.unsupported) {
+          this.moveUnsupported = true; // older SUB/WAVE: fall through to removing our picks
+          log.info('SUB/WAVE has no queue move; making room by removing our picks instead');
+        } else {
+          if (r.ok) {
+            changed = true;
+            log.info('moved a request to play next', { request: `${req.artist} – ${req.title}`, for: p.requestedBy, ...(r.landedAfterCommitted ? { behind: 'the track already on its way to air' } : {}) });
+            this.store.record('request.promoted', { who: p.requestedBy, text: p.text, method: 'move', moved: { qid: req.qid, title: req.title, artist: req.artist } });
+          } else {
+            log.info('could not move request to play next', { request: `${req.artist} – ${req.title}`, reason: r.reason });
+          }
+          continue;
+        }
+      }
+
+      for (const u of ahead) {
         const id = idOf(u) || st.queuedByUs.find((q) => sameTrack(q, u))?.id;
         if (!id) continue;
-        const r = await this.sw.removeQueued(id).catch((e) => ({ removed: false, reason: e.message }));
+        const r = await this.sw.removeQueued(id, u.qid && state.queueRev ? { qid: u.qid } : {}).catch((e) => ({ removed: false, reason: e.message }));
         if (r.removed) {
-          removed = true;
+          changed = true;
           const mine = st.queuedByUs.find((q) => q.id === id);
           st.queuedByUs = st.queuedByUs.filter((q) => q.id !== id);
           st.playedIds = st.playedIds.filter((x) => x !== id); // back in the pool
@@ -516,13 +556,13 @@ export class Engine {
             if (norm(u.artist) === norm(st.seed?.artist)) st.picks.seed = Math.max(0, st.picks.seed - 1);
           }
           log.info('made room for a request', { removed: `${u.artist} – ${u.title}`, for: p.requestedBy });
-          this.store.record('request.promoted', { who: p.requestedBy, text: p.text, removed: { id, title: u.title, artist: u.artist } });
+          this.store.record('request.promoted', { who: p.requestedBy, text: p.text, method: 'remove', removed: { id, title: u.title, artist: u.artist } });
         } else {
           log.info('could not move request ahead of our pick', { pick: `${u.artist} – ${u.title}`, reason: r.reason });
         }
       }
     }
-    return removed;
+    return changed;
   }
 
   awaitingBooth() {
@@ -694,6 +734,14 @@ function sameRequester(a, b) {
   const x = norm(a), y = norm(b);
   return x === y || x.split(' ')[0] === y.split(' ')[0];
 }
+
+// Our row in /state's queue for a pick we made: same track, queued by the operator (the sidecar queues
+// as "studio"). When the same track sits there twice (a listener asked for it too), never the listener's.
+function ourRow(state, q) {
+  const rows = (state.upcoming || []).filter((u) => (u.subsonic_id || u.id) === q.id);
+  return rows.find((u) => u.source === 'operator' || u.requestedBy === 'studio') || (rows.length === 1 && !isListenerRow(rows[0]) ? rows[0] : null);
+}
+const isListenerRow = (u) => u.source === 'request' && u.requestedBy && u.requestedBy !== 'studio';
 
 const sameTrack = (a, b) => norm(a.title) === norm(b.title) && norm(a.artist) === norm(b.artist);
 export { step };

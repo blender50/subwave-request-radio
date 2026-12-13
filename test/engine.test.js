@@ -451,3 +451,109 @@ test('without an operator name, a web UI run has no credit', async () => {
   await airNext();
   assert.match(said.join(' '), /^We're on MGMT radio now\. Keep the requests coming\./);
 });
+
+// ---------- SUB/WAVE 1.36 queue edits: rows have a qid, /state a queueRev ----------
+
+// Upgrade setup()'s fake station to 1.36: every row gets a qid (and source), /state carries the
+// queue's revision, and move / qid-delete behave like routes/dj.ts (409 'queue-changed' on a stale rev).
+function v136(ctx, { moveRoute = true, staleOnce = false } = {}) {
+  const { engine, upcoming, booth, removedIds } = ctx;
+  const sw = engine.sw;
+  let n = 0;
+  const rows = () => [...upcoming, ...booth];
+  const tag = () => {
+    for (const r of rows()) {
+      if (!r.qid) r.qid = `q${++n}`;
+      if (!r.requestedBy) r.requestedBy = 'studio';
+      if (!r.source) r.source = r.requestedBy === 'studio' ? 'operator' : 'request';
+    }
+  };
+  const rev = () => (tag(), rows().map((r) => r.qid).join(','));
+  const moves = [];
+  const plainState = sw.state;
+  sw.state = async () => ({ ...(await plainState()), upcoming: (tag(), rows()), queueRev: rev() });
+  let stale = staleOnce;
+  sw.moveQueued = async (qid, to, expectRev) => {
+    if (!moveRoute) return { ok: false, unsupported: true };
+    if (stale || expectRev !== rev()) {
+      stale = false;
+      return { ok: false, reason: 'queue-changed', queueRev: rev() };
+    }
+    moves.push({ qid, to });
+    for (const list of [upcoming, booth]) {
+      const i = list.findIndex((r) => r.qid === qid);
+      if (i >= 0) upcoming.unshift(list.splice(i, 1)[0]);
+    }
+    return { ok: true, moved: true, queueRev: rev(), upcoming: rows() };
+  };
+  sw.removeQueued = async (id, { qid = null, expectRev = null } = {}) => {
+    if (expectRev && expectRev !== rev()) return { removed: false, reason: 'queue-changed', queueRev: rev() };
+    for (const list of [upcoming, booth]) {
+      const i = qid ? list.findIndex((r) => r.qid === qid) : list.findIndex((r) => r.subsonic_id === id);
+      if (i >= 0) {
+        list.splice(i, 1);
+        removedIds.push(id);
+        return { removed: true, queueRev: rev(), upcoming: rows() };
+      }
+    }
+    return { removed: false, reason: 'not-queued' };
+  };
+  return { moves };
+}
+
+test('1.36: a request behind our picks is moved to play next; our picks stay queued', async () => {
+  const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
+  const { moves } = v136(ctx);
+  const { engine, upcoming, booth, removedIds } = ctx;
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: 'play MGMT' });
+  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'jo', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(moves.length, 1, 'one move');
+  assert.equal(moves[0].to, 'next');
+  assert.equal(removedIds.length, 0, 'none of ours removed');
+  assert.equal(upcoming[0].title, 'Kids', 'the request plays next');
+  assert.equal(upcoming.length, 3, 'our two picks still queued behind it');
+});
+
+test('1.36: a stale queue revision is retried once against the new order', async () => {
+  const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
+  const { moves } = v136(ctx, { staleOnce: true });
+  const { engine, upcoming, booth, removedIds } = ctx;
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: 'play MGMT' });
+  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'jo', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(moves.length, 1);
+  assert.equal(upcoming[0].title, 'Kids');
+  assert.equal(removedIds.length, 0);
+});
+
+test('1.36 without the move route: falls back to removing our picks ahead of the request', async () => {
+  const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
+  v136(ctx, { moveRoute: false });
+  const { engine, booth, removedIds } = ctx;
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: 'play MGMT' });
+  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'jo', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(removedIds.length, 2, 'both of ours removed');
+  assert.equal(engine.moveUnsupported, true, 'remembered for next time');
+});
+
+test('1.36: clearing our picks removes our row, never a listener\'s request for the same track', async () => {
+  const ctx = setup({ queueAhead: 2 });
+  v136(ctx);
+  const { engine, upcoming } = ctx;
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  const ours = upcoming[0];
+  // A listener asked for the very same track, and their row sits first: the bare DELETE would take it.
+  upcoming.unshift({ subsonic_id: ours.subsonic_id, title: ours.title, artist: ours.artist, requestedBy: 'jo', source: 'request' });
+  await engine.uiSeed('MGMT');
+  await engine.chain;
+  assert.ok(upcoming.some((r) => r.requestedBy === 'jo' && r.subsonic_id === ours.subsonic_id), 'the listener\'s row is still queued');
+  assert.ok(!upcoming.some((r) => r.qid === ours.qid), 'our row is gone');
+});
