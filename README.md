@@ -175,8 +175,10 @@ mkdir -p data && sudo chown 1000:1000 data  # the container runs as PUID:PGID (d
 
 **2. Start it**
 
+The image is published on GitHub's container registry (`ghcr.io/blender50/subwave-request-radio`, amd64 and arm64), so there's nothing to build. The clone is for the compose file, `.env.example` and the skill.
+
 ```bash
-docker compose up -d --build
+docker compose pull && docker compose up -d
 curl -s http://localhost:7711/health    # {"ok":true}
 docker logs -f subwave-request-radio
 ```
@@ -205,11 +207,11 @@ Then go to Skills → Rescan, enable the skill, and assign it to the show's host
 
 Name it **Request Radio** (it must match `SHOW_MATCH`). Set a brief, and leave the following empty: preparation skill, programme, music filters and playlist anchor. The host persona's **Language** should be English only: a second writing language (e.g. `pt-BR`) makes the DJ write whole lines in it, which an English voice reads as gibberish.
 
-**Updating:** `git pull`, then `docker compose up -d --build`. `.env` changes need the container recreated too (`up -d` does it), because `env_file` is only read when the container is created.
+**Updating:** `git pull` (for the compose file and the skill), then `docker compose pull && docker compose up -d`. `IMAGE_TAG` in `.env` picks the release (`latest`, a version like `0.5.0`, or `edge` for the main branch). To build from source instead, uncomment `build: .` in `docker-compose.yml` and use `docker compose up -d --build`. `.env` changes need the container recreated too (`up -d` does it), because `env_file` is only read when the container is created.
 
 ### On Unraid (Compose Manager)
 
-Clone into `/mnt/user/appdata/subwave-request-radio/app`. In Docker → Compose → Add New Stack, name it `subwave-request-radio` and set Compose Source to **External folder** pointing at that path. In its `.env` set `PUID=99`, `PGID=100` and `DATA_PATH=/mnt/user/appdata/subwave-request-radio/data` (create it and `chown 99:100` it first). When updating from a shell, pass the stack's project name so Compose recreates the same container: `docker compose -p subwave-request-radio up -d --build`.
+Clone into `/mnt/user/appdata/subwave-request-radio/app`. In Docker → Compose → Add New Stack, name it `subwave-request-radio` and set Compose Source to **External folder** pointing at that path. In its `.env` set `PUID=99`, `PGID=100` and `DATA_PATH=/mnt/user/appdata/subwave-request-radio/data` (create it and `chown 99:100` it first). When updating from a shell, pass the stack's project name so Compose recreates the same container: `docker compose -p subwave-request-radio pull && docker compose -p subwave-request-radio up -d`.
 
 ## Tuning
 
@@ -268,6 +270,8 @@ npm test   # rules, engine, picker and Lidarr tests with mocked SUB/WAVE / Navid
 No dependencies: Node 22 standard library only.
 
 Every change adds a line to `CHANGELOG.md` under **Unreleased**, in the same commit.
+
+**Releases:** the Image workflow (`.github/workflows/image.yml`) runs the tests on every push and pull request. A push to `main` publishes `:edge`; a `vX.Y.Z` tag publishes `:X.Y.Z`, `:X.Y` and `:latest`.
 
 ## Changes
 

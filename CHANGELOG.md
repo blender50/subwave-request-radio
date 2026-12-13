@@ -5,7 +5,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 ## [Unreleased]
 
 ### Added
+- **Published image** on GitHub's container registry, `ghcr.io/blender50/subwave-request-radio`, for amd64 and arm64. A GitHub Actions workflow runs the tests on every push and pull request; a push to `main` publishes `:edge`, and a `vX.Y.Z` tag publishes `:X.Y.Z`, `:X.Y` and `:latest`.
 - **docs/subwave-issue-ollama-thinking.md:** a draft SUB/WAVE issue. With the OpenAI-compatible provider pointed at Ollama, Chain-of-thought Off doesn't stop thinking, and a forced `tool_choice` breaks tool calls; the native Ollama provider fixes both.
+
+### Changed
+- **docker-compose.yml pulls the published image** (`IMAGE_TAG`, default `latest`) instead of building it. Updating is `docker compose pull && docker compose up -d`. Building from source is still a one-line switch (`build: .`).
 
 ## [0.4.0] - 2026-12-12
 

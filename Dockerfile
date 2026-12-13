@@ -1,4 +1,5 @@
 FROM node:22-alpine
+LABEL org.opencontainers.image.source=https://github.com/blender50/subwave-request-radio
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
