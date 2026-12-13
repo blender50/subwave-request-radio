@@ -63,5 +63,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # No attestation manifests: they add "unknown/unknown" entries to the image index, and
+          # Unraid's update check then shows "not available" instead of up to date / update ready.
+          provenance: false
+          sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max

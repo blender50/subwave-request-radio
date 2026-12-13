@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-13
+
+### Fixed
+- **Unraid showed "not available" for updates.** The image is now published without build attestations, which added unknown-platform entries to its manifest that Unraid's update check can't read.
+
 ## [0.5.1] - 2026-12-13
 
 ### Added
@@ -81,7 +86,8 @@ First public release.
 - **SUB/WAVE skill** (`request-radio`), so the DJ's own links know what the show is built around.
 - **Deployment:** Docker Compose for any host, with Unraid notes, a fully commented `.env.example`, and an MIT licence.
 
-[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/blender50/subwave-request-radio/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/blender50/subwave-request-radio/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/blender50/subwave-request-radio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/blender50/subwave-request-radio/compare/v0.3.0...v0.4.0
