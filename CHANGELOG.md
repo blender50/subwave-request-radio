@@ -4,6 +4,8 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
 ### Added
 - **Published image** on GitHub's container registry, `ghcr.io/blender50/subwave-request-radio`, for amd64 and arm64. A GitHub Actions workflow runs the tests on every push and pull request; a push to `main` publishes `:edge`, and a `vX.Y.Z` tag publishes `:X.Y.Z`, `:X.Y` and `:latest`.
 - **docs/subwave-issue-ollama-thinking.md:** a draft SUB/WAVE issue. With the OpenAI-compatible provider pointed at Ollama, Chain-of-thought Off doesn't stop thinking, and a forced `tool_choice` breaks tool calls; the native Ollama provider fixes both.
@@ -74,7 +76,8 @@ First public release.
 - **SUB/WAVE skill** (`request-radio`), so the DJ's own links know what the show is built around.
 - **Deployment:** Docker Compose for any host, with Unraid notes, a fully commented `.env.example`, and an MIT licence.
 
-[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/blender50/subwave-request-radio/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/blender50/subwave-request-radio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/blender50/subwave-request-radio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/blender50/subwave-request-radio/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/blender50/subwave-request-radio/compare/v0.1.0...v0.2.0
