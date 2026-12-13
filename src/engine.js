@@ -641,7 +641,7 @@ export class Engine {
     const st = this.st;
     return {
       showActive: st.showActive,
-      mode: st.seed ? st.seed.mode : 'open',
+      mode: st.seed ? st.seed.mode : 'open', // artist | song | country | genre | open
       label: st.showActive ? this.label() : null,
       seed: st.seed && { artist: st.seed.artist || null, title: st.seed.title || null, country: st.seed.country || null, genre: st.seed.genre || null, requestedBy: st.seed.requestedBy || null },
       artistShare: st.share,

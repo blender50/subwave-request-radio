@@ -512,7 +512,9 @@ function renderState(s) {
   const song = st.mode === 'song';
   $('#controls-artist').hidden = song;
   $('#controls-song').hidden = !song;
-  $$('[data-steer]').forEach((b) => (b.disabled = !on || (!st.seed && b.dataset.steer !== 'like-this')));
+  // A country or genre run has no single artist to weight: only "more like this track" applies.
+  const pool = st.mode === 'country' || st.mode === 'genre';
+  $$('[data-steer]').forEach((b) => (b.disabled = !on || ((!st.seed || pool) && b.dataset.steer !== 'like-this')));
   $('#seed-form button').disabled = !on;
   $('#clear-btn').disabled = !on || !st.seed;
 
@@ -527,6 +529,11 @@ function renderState(s) {
     $('#share-val').textContent = st.songCloseness;
     $('#share-foot').textContent = 'closest sound-alikes';
     $('#share-mode').textContent = 'song radio';
+  } else if (pool) {
+    gauge($('#g-share'), null);
+    $('#share-val').textContent = '—';
+    $('#share-foot').textContent = 'every artist';
+    $('#share-mode').textContent = st.mode === 'country' ? 'country radio' : 'genre radio';
   } else {
     gauge($('#g-share'), null);
     $('#share-val').textContent = '—';
@@ -605,6 +612,8 @@ function describe(e) {
     case 'library gaps': return `Missing near ${esc(e.seed)}: <span class="why">${esc((e.missing || []).join(', '))}</span>`;
     case 'show started': case 'show ended': return `${e.msg === 'show started' ? 'Show started' : 'Show ended'} <span class="why">${esc(e.show?.name || '')}</span>`;
     case 'removed our pick': return `Removed ${esc(e.track)} <span class="why">(${esc(e.why)})</span>`;
+    case 'country pool': return `Country pool (${esc(e.country)}): ${esc(e.tracks)} tracks from ${esc(e.artists)} artists${e.style ? ` <span class="why">(${esc(e.inStyle)} in ${esc(e.style)})</span>` : ''}`;
+    case 'genre pool': return `${esc(Array.isArray(e.genre) ? e.genre.join(', ') : e.genre)} pool: ${esc(e.tracks)} tracks`;
     case 'dj says': return `DJ: “${esc(e.text)}”`;
     case 'asking for requests': return `Asked for requests <span class="why">(${esc(e.quietTracks)} quiet tracks)</span>`;
     case 'artist countries updated': return `Artist countries updated <span class="why">(${esc(e.known)} of ${esc(e.artists)} known; looked up ${esc(e.looked)})</span>`;

@@ -74,7 +74,8 @@ export class Picker {
       const scored = shuffle(ok).map((t) => ({ t, s: (t.genres || []).filter((g) => refGenres.has(norm(g))).length }));
       scored.sort((a, b) => b.s - a.s);
       const top = scored.filter((x) => x.s === scored[0].s);
-      return { track: top[0].t, source: `${tag}${relaxed ? '-relaxed' : ''}:${scored[0].s ? 'genre' : 'any'}` };
+      // :sound = sound-alike of the track before, :style = shares its genres, :any = neither.
+      return { track: top[0].t, source: `${tag}${relaxed ? '-relaxed' : ''}:${scored[0].s ? 'style' : 'any'}` };
     }
     return null;
   }
