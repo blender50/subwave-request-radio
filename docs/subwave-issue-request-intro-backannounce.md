@@ -32,3 +32,5 @@ The model doesn't always follow that. Here the request intro named the queued pr
 Record `linkPrev` for request intros too: the row queued immediately ahead when the intro is written. The existing `shouldDropStaleLink` check then covers them unchanged. It drops the line only if it actually names that track, so request intros that don't back-announce still air.
 
 Context: I run a sidecar (Request Radio, https://github.com/blender50/subwave-request-radio) that moves a listener's request to play next and removes station picks it jumped when the request starts a new run.
+
+Filed as https://github.com/perminder-klair/subwave/issues/2595
