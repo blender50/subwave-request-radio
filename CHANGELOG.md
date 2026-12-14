@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- **Listed in SUB/WAVE's Community Apps directory** (getsubwave.com/apps). `docs/img/card.png` is the directory card's screenshot, a 16:10 crop of the Live page.
+
 ## [0.6.1] - 2026-12-13
 
 ### Fixed
