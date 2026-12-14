@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- **docs/subwave-issue-request-intro-backannounce.md:** a draft SUB/WAVE issue. A request's intro can back-announce the track queued ahead of it; when the sidecar moves the request and removes that track, the intro names a song that never played, because SUB/WAVE's stale-link check skips request intros.
+
 ## [0.6.2] - 2026-12-14
 
 ### Fixed
