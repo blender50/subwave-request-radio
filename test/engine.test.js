@@ -389,6 +389,11 @@ test('show end: our unplayed picks are removed so they do not spill into the nex
   await engine.chain;
   assert.equal(removedIds.length, 2);
   assert.equal(store.state.showActive, false);
+  assert.equal(queued.length, 2, 'nothing new queued after the show ended (same poll, stale state)');
+  await engine.poll();
+  await engine.chain;
+  assert.equal(queued.length, 2, 'nor on later polls');
+  assert.equal(store.state.seed, null);
 });
 
 test('asks for requests every N quiet music tracks; talk breaks and repeats do not count', async () => {

@@ -4,6 +4,12 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-14
+
+### Fixed
+- **Picks kept coming after the show ended.** When a poll noticed the show change, the sidecar removed its queued picks, but the rest of that poll read the state from before the reset: still on air, still seeded. It queued new picks into the next show, and lost track of them, so they were never removed. Seen when a Request Radio takeover was stopped: two Sarah Harmer-run tracks played into Sunrise Service.
+- **A pick the sidecar couldn't remove is now logged** (`could not remove our pick`, with the reason). Only successful removals were logged before.
+
 ### Added
 - **Listed in SUB/WAVE's Community Apps directory** (getsubwave.com/apps). `docs/img/card.png` is the directory card's screenshot, a 16:10 crop of the Live page.
 

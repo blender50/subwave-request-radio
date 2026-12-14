@@ -381,8 +381,9 @@ export class Engine {
   // ---------- the loop ----------
 
   async tick(why) {
-    const st = this.st;
     if (why === 'poll') await this.refreshShow();
+    // Read the state only now: a show change resets it, and the old object still says on air.
+    const st = this.st;
     if (!st.showActive) return;
 
     let state = await this.sw.state();
@@ -494,6 +495,7 @@ export class Engine {
       // An older SUB/WAVE (no qid in /state): the bare delete, which removes the first row with that track.
       if (!r) r = await this.sw.removeQueued(q.id).catch((e) => ({ removed: false, reason: e.message }));
       if (r.removed) log.info('removed our pick', { why, track: `${q.artist} – ${q.title}` });
+      else log.info('could not remove our pick', { why, track: `${q.artist} – ${q.title}`, reason: r.reason || 'not in the queue' });
     }
     this.st.queuedByUs = [];
   }
