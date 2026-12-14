@@ -337,11 +337,13 @@ test('borrowed genres: the rare family (R&B) decides, common pop alone does not 
 test('librarian runs for UI runs and anonymous requests, not for test requests', async () => {
   const { engine } = setup();
   const seen = [];
-  engine.librarian = { onSeed: async (a) => seen.push(a) };
+  const origins = [];
+  engine.librarian = { onSeed: async (a, o) => (seen.push(a), origins.push(o?.origin)) };
   await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'test', text: 'play MGMT' });
   assert.deepEqual(seen, [], '/simulate-request leaves Lidarr alone');
   await engine.uiSeed('Foster the People');
   assert.deepEqual(seen, ['Foster the People'], 'UI run (no requester) triggers it');
+  assert.deepEqual(origins, ['operator'], 'and is marked as the operator\'s');
 });
 
 test('poor booth stand-in is overridden by a real relative of the requested artist', async () => {

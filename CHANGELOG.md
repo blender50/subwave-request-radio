@@ -4,7 +4,10 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
 ### Added
+- **Choose who can add to Lidarr** (`LIDARR_ADD_FROM`, or Settings → Lidarr → *Adds come from*). `everyone` (the default, as before): any request can add, the requested artist when the library lacks it and its closest missing relatives. `operator`: only runs started from this web UI add; requests from SUB/WAVE's players still log their gaps to the shopping list but never touch Lidarr.
 - **Releases follow the image.** A version tag's workflow run now creates the GitHub Release (notes from that version's CHANGELOG section) after the image is published, and refuses to publish anything if the tag doesn't match `package.json` or has no CHANGELOG section.
 - **docs/subwave-issue-request-intro-backannounce.md:** filed as [SUB/WAVE #2595](https://github.com/perminder-klair/subwave/issues/2595). A request's intro can back-announce the track queued ahead of it; when the sidecar moves the request and removes that track, the intro names a song that never played, because SUB/WAVE's stale-link check skips request intros.
 

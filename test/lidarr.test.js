@@ -34,7 +34,7 @@ test('popular falls back to rating votes, then newest', () => {
   assert.equal(chooseAlbum(noVotes, { pick: 'popular' }).title, 'Total Freedom');
 });
 
-function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => albums } = {}) {
+function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => albums, addFrom = 'everyone' } = {}) {
   const calls = [];
   const lidarr = {
     configured: true,
@@ -50,7 +50,7 @@ function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => alb
     topAlbumTitles: async () => ['Failer', 'Failer'],
   };
   const navidrome = { findArtist: async (n) => (n === 'Sarah Harmer' ? { id: 'x', name: n } : null) };
-  const l = new Librarian({ cfg: { mode, peersPerRequest: 1, maxPerDay, albumPick: 'popular', peerLimit: 20 }, dataDir: mkdtempSync(join(tmpdir(), 'lib-')), navidrome, similar, lidarr });
+  const l = new Librarian({ cfg: { mode, peersPerRequest: 1, maxPerDay, albumPick: 'popular', peerLimit: 20, addFrom }, dataDir: mkdtempSync(join(tmpdir(), 'lib-')), navidrome, similar, lidarr });
   return { l, calls };
 }
 
@@ -159,4 +159,12 @@ test('addArtist sends Lidarr\'s Latest Album option only for the one-step add', 
   assert.deepEqual(sent[0].addOptions, { monitor: 'latest', searchForMissingAlbums: true });
   assert.equal(sent[0].monitorNewItems, 'none');
   assert.deepEqual(sent[1].addOptions, { monitor: 'none', searchForMissingAlbums: false });
+});
+
+test('adds from the operator only: listener requests log gaps but add nothing; operator runs add', async () => {
+  const { l, calls } = lib({ addFrom: 'operator' });
+  await l.onSeed('Sarah Harmer', { wanted: 'Feist' }); // a listener (the default origin)
+  assert.equal(calls.length, 0, 'listener request: nothing added');
+  await l.onSeed('Sarah Harmer', { wanted: 'Feist', origin: 'operator' });
+  assert.deepEqual(calls[0], ['add', 'Feist'], 'operator run: the requested artist is added');
 });

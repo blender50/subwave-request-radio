@@ -53,7 +53,8 @@ export class Librarian {
 
   // Called (not awaited) whenever a request seeds an artist. `wanted` is an artist a listener asked
   // for by name that the library doesn't have — it goes to the front of the list.
-  async onSeed(artist, { wanted = null } = {}) {
+  // `origin` is 'operator' for a run started from the web UI, 'listener' for a request from a player.
+  async onSeed(artist, { wanted = null, origin = 'listener' } = {}) {
     if (this.cfg.mode === 'off' || !artist || this.busy.has(norm(artist))) return;
     this.busy.add(norm(artist));
     try {
@@ -67,6 +68,11 @@ export class Librarian {
         log.info('library gaps', { seed: artist, missing: missing.slice(0, 8).map((p) => p.name) });
       }
       if (this.cfg.mode !== 'add' || !this.lidarr.configured) return;
+      // LIDARR_ADD_FROM=operator: listener requests log their gaps (above) but never add.
+      if (this.cfg.addFrom === 'operator' && origin !== 'operator') {
+        if (missing.length) log.info('lidarr add skipped: listener request', { seed: artist, addFrom: 'operator' });
+        return;
+      }
 
       let added = 0;
       for (const p of missing) {

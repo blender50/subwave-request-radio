@@ -68,6 +68,7 @@ export function loadConfig() {
       mode: str('LIDARR_MODE', 'suggest'), // off | suggest (log gaps only) | add
       peersPerRequest: num('LIDARR_ADDS_PER_REQUEST', 1),
       maxPerDay: num('LIDARR_MAX_ADDS_PER_DAY', 3),
+      addFrom: str('LIDARR_ADD_FROM', 'everyone'), // everyone | operator (runs started from this web UI)
       albumPick: str('LIDARR_ALBUM_PICK', 'popular'), // popular | newest
       peerLimit: num('LIDARR_PEERS_CONSIDERED', 20),
     },

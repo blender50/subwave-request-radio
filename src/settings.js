@@ -38,6 +38,7 @@ export const TUNABLES = [
   { key: 'librarian.albumPick', group: 'Lidarr', label: 'Album to add', type: 'enum', options: ['popular', 'newest'] },
   { key: 'librarian.peersPerRequest', group: 'Lidarr', label: 'Artists added per request', type: 'int', min: 0, max: 3 },
   { key: 'librarian.maxPerDay', group: 'Lidarr', label: 'Artists added per 24 hours', type: 'int', min: 0, max: 20 },
+  { key: 'librarian.addFrom', group: 'Lidarr', label: 'Adds come from', type: 'enum', options: ['everyone', 'operator'], help: 'Everyone: any request can add to Lidarr. Operator: only runs started from this page add; listener requests still log their gaps.' },
 
   // Report
   { key: 'report.to', group: 'Daily report', label: 'Send to', type: 'text', help: 'Comma-separated addresses.' },

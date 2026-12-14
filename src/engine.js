@@ -128,6 +128,7 @@ export class Engine {
     // Test requests (/simulate-request) never touch Lidarr; real ones and runs started from the UI do,
     // with or without a requester name.
     pending.test = Boolean(e.simulated && e.origin !== 'ui');
+    pending.studio = studio;
     this.st.pending = [...this.st.pending.filter((p) => Date.now() - p.at < 10 * 60e3), pending];
 
     if (intent.kind === 'steer') {
@@ -220,7 +221,7 @@ export class Engine {
     log.info('seed', { seed: this.st.seed, share: this.st.share });
     // Off the critical path: note (and maybe fetch) close relatives the library is missing.
     // For a missing artist, look for gaps around *that* artist, not the stand-in.
-    if (this.librarian && !test && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null }).catch(() => {});
+    if (this.librarian && !test && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null, origin: studio ? 'operator' : 'listener' }).catch(() => {});
     if (!announce) return;
     const name = seed.mode === 'artist' ? seed.artist : seed.mode === 'country' ? `${seed.countryName}${seed.style ? ` ${seed.style}` : ''} music` : seed.mode === 'genre' ? `${seed.genre} music` : `"${seed.title}" by ${seed.artist}`;
     // A run started from the web UI is a studio pick: credit it as one, never as a listener's request.
@@ -634,7 +635,7 @@ export class Engine {
       const owned = await this.picker.libraryArtistsLike(p.wanted, 8).catch(() => []);
       if (owned.length && !owned.some((a) => norm(a.name) === norm(item.artist))) {
         const a = owned[0];
-        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: item.artist, test: p.test });
+        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: item.artist, test: p.test, studio: p.studio });
         this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, overriddenBy: a.name });
         this.store.save();
         await this.tick('stand-in');
@@ -642,9 +643,9 @@ export class Engine {
       }
     }
     if (s && wantArtist && s.artistId) {
-      this.setSeed({ mode: 'artist', artist: s.artist, artistId: s.artistId }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, test: p.test });
+      this.setSeed({ mode: 'artist', artist: s.artist, artistId: s.artistId }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio });
     } else if (s) {
-      this.setSeed({ mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true }, p.requestedBy, null, { standInFor: p.wanted, holdUntilAirs: true, test: p.test });
+      this.setSeed({ mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true }, p.requestedBy, null, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio });
     } else {
       return this.fallbackMiss(p);
     }
@@ -672,11 +673,11 @@ export class Engine {
       if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
     }
     if (alt) {
-      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test });
+      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test, studio: p.studio });
     } else {
       this.announce(`Can't find ${p.wanted}, and nothing close in the stacks either. Keep the requests coming.`);
       // Nothing like it on hand at all: that's exactly what the library is missing.
-      if (this.librarian && p.wanted && !p.test) this.librarian.onSeed(p.wanted, { wanted: p.wanted }).catch(() => {});
+      if (this.librarian && p.wanted && !p.test) this.librarian.onSeed(p.wanted, { wanted: p.wanted, origin: p.studio ? 'operator' : 'listener' }).catch(() => {});
     }
     this.store.record('request.fallback', { text: p.text, wanted: p.wanted, alt });
     this.store.save();
