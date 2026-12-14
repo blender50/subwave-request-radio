@@ -271,7 +271,7 @@ No dependencies: Node 22 standard library only.
 
 Every change adds a line to `CHANGELOG.md` under **Unreleased**, in the same commit.
 
-**Releases:** the Image workflow (`.github/workflows/image.yml`) runs the tests on every push and pull request. A push to `main` publishes `:edge`; a `vX.Y.Z` tag publishes `:X.Y.Z`, `:X.Y` and `:latest`.
+**Releases:** the Image workflow (`.github/workflows/image.yml`) runs the tests on every push and pull request. A push to `main` publishes `:edge`; a `vX.Y.Z` tag publishes `:X.Y.Z`, `:X.Y` and `:latest`. Once that image is up, the same tag run creates the GitHub Release, with its notes taken from the version's CHANGELOG section, so the repo's latest release is always the image Unraid pulls. To release: move the **Unreleased** entries under a new `## [X.Y.Z] - date` heading, set `version` in `package.json`, commit, then push the tag `vX.Y.Z`. The run stops before publishing anything if the tag doesn't match `package.json` or the CHANGELOG has no section for it.
 
 ## Changes
 

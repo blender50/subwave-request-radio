@@ -5,6 +5,7 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 ## [Unreleased]
 
 ### Added
+- **Releases follow the image.** A version tag's workflow run now creates the GitHub Release (notes from that version's CHANGELOG section) after the image is published, and refuses to publish anything if the tag doesn't match `package.json` or has no CHANGELOG section.
 - **docs/subwave-issue-request-intro-backannounce.md:** filed as [SUB/WAVE #2595](https://github.com/perminder-klair/subwave/issues/2595). A request's intro can back-announce the track queued ahead of it; when the sidecar moves the request and removes that track, the intro names a song that never played, because SUB/WAVE's stale-link check skips request intros.
 
 ## [0.6.2] - 2026-12-14
