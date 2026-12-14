@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-13
+
+### Fixed
+- **The "middle song" before a request.** A request queued behind the station's own pick (with nothing of ours queued, e.g. right after a restart or between runs) waited one song. The sidecar now moves a listener's request to play next past the station's automatic picks as well as ours. When the request starts a run, what it jumped no longer belongs: the station's automatic picks and our picks from the earlier run are removed, so the new run follows the request directly. A request the booth handles on its own (a mood, say) still plays next, but nothing is removed. Other listeners' requests and tracks queued by hand are never jumped or removed, and the track the mixer has already taken still plays out.
+
 ## [0.6.0] - 2026-12-13
 
 ### Changed

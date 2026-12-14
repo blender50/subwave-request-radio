@@ -464,8 +464,8 @@ function v136(ctx, { moveRoute = true, staleOnce = false } = {}) {
   const tag = () => {
     for (const r of rows()) {
       if (!r.qid) r.qid = `q${++n}`;
-      if (!r.requestedBy) r.requestedBy = 'studio';
-      if (!r.source) r.source = r.requestedBy === 'studio' ? 'operator' : 'request';
+      if (r.requestedBy === undefined) r.requestedBy = 'studio'; // what queueTrack pushes; station picks set null
+      if (!r.source) r.source = r.requestedBy === 'studio' ? 'operator' : r.requestedBy ? 'request' : 'ai';
     }
   };
   const rev = () => (tag(), rows().map((r) => r.qid).join(','));
@@ -501,20 +501,22 @@ function v136(ctx, { moveRoute = true, staleOnce = false } = {}) {
   return { moves };
 }
 
-test('1.36: a request behind our picks is moved to play next; our picks stay queued', async () => {
+test('1.36: a request that starts a run is moved to play next, and our earlier run\'s picks make way', async () => {
   const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
   const { moves } = v136(ctx);
   const { engine, upcoming, booth, removedIds } = ctx;
   await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  await engine.poll(); // gives the Foster picks their queue row ids
+  const oldRows = upcoming.map((u) => u.qid);
   await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: 'play MGMT' });
   booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'jo', source: 'request' });
   await engine.poll();
   await engine.chain;
   assert.equal(moves.length, 1, 'one move');
   assert.equal(moves[0].to, 'next');
-  assert.equal(removedIds.length, 0, 'none of ours removed');
   assert.equal(upcoming[0].title, 'Kids', 'the request plays next');
-  assert.equal(upcoming.length, 3, 'our two picks still queued behind it');
+  assert.equal(removedIds.length, 2, 'the Foster run\'s two picks came out');
+  assert.ok(oldRows.length === 2 && !upcoming.some((u) => oldRows.includes(u.qid)), 'the old run\'s rows are gone');
 });
 
 test('1.36: a stale queue revision is retried once against the new order', async () => {
@@ -528,7 +530,6 @@ test('1.36: a stale queue revision is retried once against the new order', async
   await engine.chain;
   assert.equal(moves.length, 1);
   assert.equal(upcoming[0].title, 'Kids');
-  assert.equal(removedIds.length, 0);
 });
 
 test('1.36 without the move route: falls back to removing our picks ahead of the request', async () => {
@@ -556,4 +557,50 @@ test('1.36: clearing our picks removes our row, never a listener\'s request for 
   await engine.chain;
   assert.ok(upcoming.some((r) => r.requestedBy === 'jo' && r.subsonic_id === ours.subsonic_id), 'the listener\'s row is still queued');
   assert.ok(!upcoming.some((r) => r.qid === ours.qid), 'our row is gone');
+});
+
+test('1.36: a request queued behind the station\'s own pick jumps it, and the pick is dropped (the Aerosmith case)', async () => {
+  const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
+  const { moves } = v136(ctx);
+  const { engine, upcoming, booth, removedIds } = ctx;
+  // Open for requests: nothing of ours queued, the station's picker has the next slot.
+  upcoming.push({ subsonic_id: 'st1', title: 'Voodoo Medicine Man', artist: 'Aerosmith', requestedBy: null });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'steve', text: 'play MGMT' });
+  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'steve', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(moves.length, 1);
+  assert.equal(upcoming[0].title, 'Kids', 'the request plays next');
+  assert.deepEqual(removedIds, ['st1'], 'the station pick it jumped is gone');
+  assert.ok(!upcoming.some((u) => u.artist === 'Aerosmith'));
+  assert.ok(upcoming.length >= 2, 'our run fills in behind the request');
+});
+
+test('1.36: a mood request the booth handles still plays next, but the station\'s pick stays', async () => {
+  const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
+  const { moves } = v136(ctx);
+  const { engine, upcoming, booth, removedIds } = ctx;
+  upcoming.push({ subsonic_id: 'st1', title: 'Voodoo Medicine Man', artist: 'Aerosmith', requestedBy: null });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: "I'd love something mellow for a rainy morning while I make coffee and read" });
+  booth.push({ subsonic_id: 'mellow1', title: 'Teardrop', artist: 'Massive Attack', requestedBy: 'jo', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(moves.length, 1);
+  assert.equal(upcoming[0].title, 'Teardrop', 'the request plays next');
+  assert.equal(removedIds.length, 0, 'nothing dropped: no run follows a mood request');
+  assert.equal(upcoming[1].artist, 'Aerosmith', 'the station pick just plays one slot later');
+});
+
+test('1.36: another listener\'s request ahead is never jumped or dropped', async () => {
+  const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
+  const { moves } = v136(ctx);
+  const { engine, upcoming, booth, removedIds } = ctx;
+  upcoming.push({ subsonic_id: 'pat1', title: 'Song for Pat', artist: 'Someone', requestedBy: 'pat', source: 'request' });
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'jo', text: 'play MGMT' });
+  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'jo', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(moves.length, 0, 'nothing of ours or the station\'s was ahead');
+  assert.equal(removedIds.length, 0);
+  assert.equal(upcoming[0].requestedBy, 'pat', 'first come, first served between listeners');
 });

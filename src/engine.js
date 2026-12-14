@@ -498,42 +498,60 @@ export class Engine {
     this.st.queuedByUs = [];
   }
 
-  // WWARDJD: a request plays next. If the booth's track for a request sits behind picks of ours that
-  // haven't started, move the request to play next (SUB/WAVE 1.36+: POST /dj/queue/move, to 'next'):
-  // one call, and our picks keep their places behind it. On an older SUB/WAVE, take ours out instead
-  // (DELETE /dj/queue/:trackId); they go back in the pool and the refill queues behind the request.
+  // WWARDJD: a request plays next. When the booth's track for a listener's request sits behind
+  // anything still waiting (our picks or the station's own), move the request to play next
+  // (SUB/WAVE 1.36+: POST /dj/queue/move, to 'next'): listener requests may pass the AI's picks, and
+  // only a track the mixer has already taken stays ahead. If the request started a run, what it
+  // jumped no longer belongs: the station's automatic picks and our picks from an earlier run come
+  // out, so the run follows the request. Listener requests and tracks queued by hand are never touched.
+  // On an older SUB/WAVE (no move): take the jumped rows out instead, which moves the request up.
   async promoteRequests(state) {
     if (this.cfg.timing.promoteRequests === false) return false;
     const st = this.st;
-    const upcoming = state.upcoming || [];
+    let upcoming = state.upcoming || [];
+    let rev = state.queueRev || null;
     const idOf = (u) => u.subsonic_id || u.id || null;
     const isOurs = (u) => st.queuedByUs.some((q) => (idOf(u) && q.id === idOf(u)) || sameTrack(q, u));
+    // The station's own automatic pick: SUB/WAVE leaves requestedBy empty on those (its own picker).
+    const isStationPick = (u) => !u.requestedBy && (!u.source || u.source === 'ai') && !isOurs(u);
     let changed = false;
     for (const p of st.pending) {
       if (p.promoted || p.state === 'steer' || p.awaitBooth) continue;
       const at = upcoming.findIndex((u) => sameRequester(u.requestedBy, p.requestedBy) && !isOurs(u));
       if (at < 0) continue;
       p.promoted = true;
-      const ahead = upcoming.slice(0, at).filter(isOurs);
+      const ahead = upcoming.slice(0, at).filter((u) => isOurs(u) || isStationPick(u));
       if (!ahead.length) continue;
       const req = upcoming[at];
+      // The request started (or will start) a run: what it jumps is the old programme.
+      const seeded = p.state === 'hit' && Boolean(st.seed);
+      const dropping = seeded ? ahead.filter((u) => isStationPick(u) || st.queuedByUs.some((q) => q.id === idOf(u) && q.seedSid !== st.seed.sid)) : [];
 
-      if (req.qid && state.queueRev && this.sw.moveQueued && !this.moveUnsupported) {
-        let rev = state.queueRev;
+      if (req.qid && rev && this.sw.moveQueued && !this.moveUnsupported) {
         let r = null;
         for (let attempt = 0; attempt < 2; attempt++) {
           r = await this.sw.moveQueued(req.qid, 'next', rev).catch((e) => ({ ok: false, reason: e.message }));
-          if (r.reason !== 'queue-changed' || !r.queueRev) break;
-          rev = r.queueRev; // the order moved under us: try once more against the new one
+          if (r.queueRev) rev = r.queueRev;
+          if (r.upcoming) upcoming = r.upcoming;
+          if (r.reason !== 'queue-changed' || !r.queueRev) break; // the order moved under us: once more against the new one
         }
         if (r.unsupported) {
-          this.moveUnsupported = true; // older SUB/WAVE: fall through to removing our picks
-          log.info('SUB/WAVE has no queue move; making room by removing our picks instead');
+          this.moveUnsupported = true;
+          log.info('SUB/WAVE has no queue move; making room by removing what is ahead instead');
         } else {
           if (r.ok) {
             changed = true;
             log.info('moved a request to play next', { request: `${req.artist} – ${req.title}`, for: p.requestedBy, ...(r.landedAfterCommitted ? { behind: 'the track already on its way to air' } : {}) });
             this.store.record('request.promoted', { who: p.requestedBy, text: p.text, method: 'move', moved: { qid: req.qid, title: req.title, artist: req.artist } });
+            for (const u of dropping) {
+              const row = upcoming.find((x) => (u.qid && x.qid === u.qid) || (!u.qid && idOf(x) === idOf(u)));
+              if (!row) continue; // already gone (aired, or taken by the mixer)
+              const d = await this.sw.removeQueued(idOf(row), row.qid && rev ? { qid: row.qid, expectRev: rev } : {}).catch((e) => ({ removed: false, reason: e.message }));
+              if (d.queueRev) rev = d.queueRev;
+              if (d.upcoming) upcoming = d.upcoming;
+              if (d.removed) this.droppedForRun(row, p, isOurs(row) ? 'our pick from the earlier run' : 'station pick');
+              else log.info('could not drop a jumped track', { track: `${row.artist} – ${row.title}`, reason: d.reason });
+            }
           } else {
             log.info('could not move request to play next', { request: `${req.artist} – ${req.title}`, reason: r.reason });
           }
@@ -541,28 +559,40 @@ export class Engine {
         }
       }
 
-      for (const u of ahead) {
+      // No move: take out what's ahead of the request (ours always; the station's only when the
+      // request starts a run, because then nothing of theirs belongs after it anyway).
+      for (const u of ahead.filter((x) => isOurs(x) || dropping.includes(x))) {
         const id = idOf(u) || st.queuedByUs.find((q) => sameTrack(q, u))?.id;
         if (!id) continue;
-        const r = await this.sw.removeQueued(id, u.qid && state.queueRev ? { qid: u.qid } : {}).catch((e) => ({ removed: false, reason: e.message }));
+        const r = await this.sw.removeQueued(id, u.qid && rev ? { qid: u.qid } : {}).catch((e) => ({ removed: false, reason: e.message }));
         if (r.removed) {
           changed = true;
-          const mine = st.queuedByUs.find((q) => q.id === id);
-          st.queuedByUs = st.queuedByUs.filter((q) => q.id !== id);
-          st.playedIds = st.playedIds.filter((x) => x !== id); // back in the pool
-          // Only picks made for the *current* seed count toward its share.
-          if (st.picks && mine?.seedSid && mine.seedSid === st.seed?.sid) {
-            st.picks.total = Math.max(0, st.picks.total - 1);
-            if (norm(u.artist) === norm(st.seed?.artist)) st.picks.seed = Math.max(0, st.picks.seed - 1);
-          }
-          log.info('made room for a request', { removed: `${u.artist} – ${u.title}`, for: p.requestedBy });
-          this.store.record('request.promoted', { who: p.requestedBy, text: p.text, method: 'remove', removed: { id, title: u.title, artist: u.artist } });
+          this.droppedForRun(u, p, isOurs(u) ? 'made room' : 'station pick');
         } else {
           log.info('could not move request ahead of our pick', { pick: `${u.artist} – ${u.title}`, reason: r.reason });
         }
       }
     }
     return changed;
+  }
+
+  // Bookkeeping for a row we took out of the queue for a request.
+  droppedForRun(u, p, why) {
+    const st = this.st;
+    const id = u.subsonic_id || u.id;
+    const mine = st.queuedByUs.find((q) => q.id === id);
+    if (mine) {
+      st.queuedByUs = st.queuedByUs.filter((q) => q.id !== id);
+      st.playedIds = st.playedIds.filter((x) => x !== id); // back in the pool
+      // Only picks made for the *current* seed count toward its share.
+      if (st.picks && mine.seedSid && mine.seedSid === st.seed?.sid) {
+        st.picks.total = Math.max(0, st.picks.total - 1);
+        if (norm(u.artist) === norm(st.seed?.artist)) st.picks.seed = Math.max(0, st.picks.seed - 1);
+      }
+    }
+    const msg = why === 'made room' ? 'made room for a request' : 'dropped a jumped track';
+    log.info(msg, { removed: `${u.artist} – ${u.title}`, for: p.requestedBy, ...(why === 'made room' ? {} : { why }) });
+    this.store.record('request.promoted', { who: p.requestedBy, text: p.text, method: 'remove', why, removed: { id, title: u.title, artist: u.artist } });
   }
 
   awaitingBooth() {
