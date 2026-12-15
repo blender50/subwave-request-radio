@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Engine } from '../src/engine.js';
+import { Engine, boothFits } from '../src/engine.js';
 import { Picker } from '../src/picker.js';
 import { Store } from '../src/state.js';
 import { setLevel } from '../src/log.js';
@@ -610,4 +610,37 @@ test('1.36: another listener\'s request ahead is never jumped or dropped', async
   assert.equal(moves.length, 0, 'nothing of ours or the station\'s was ahead');
   assert.equal(removedIds.length, 0);
   assert.equal(upcoming[0].requestedBy, 'pat', 'first come, first served between listeners');
+});
+
+test("the booth's track answers a description: song radio on it, no apology, no Lidarr lookup for the phrase", async () => {
+  const COFFEE = { id: 'cs1', title: 'Coffee Stain', artist: 'Sarah Harmer', artistId: 'a-sh', album: 'You Were Here' };
+  const { engine, store, said, booth } = setup({
+    matchTimeout: 120,
+    ndOverrides: {
+      findArtist: async (n) => (/^sarah harmer$/i.test(n) ? { id: 'a-sh', name: 'Sarah Harmer' } : null),
+      findSong: async (t) => (/^coffee stain$/i.test(t) ? COFFEE : null),
+    },
+  });
+  const gaps = [];
+  engine.librarian = { onSeed: async (a, o) => gaps.push([a, o?.wanted]) };
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'steve', text: 'could you play that Sarah Harmer song about coffee' });
+  booth.push({ subsonic_id: 'cs1', title: 'Coffee Stain', artist: 'Sarah Harmer', requestedBy: 'steve', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed?.mode, 'song');
+  assert.equal(store.state.seed?.title, 'Coffee Stain');
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: 'cs1', title: 'Coffee Stain', artist: 'Sarah Harmer', source: 'request', requestedBy: 'steve' });
+  assert.ok(!said.some((l) => /can't find/i.test(l)), `no apology: ${said.join(' | ')}`);
+  assert.ok(!gaps.some(([a, w]) => /song about/i.test(a) || /song about/i.test(w || '')), 'Lidarr never asked for the phrase');
+});
+
+test('boothFits: song words and artist, a name inside a description, or a plain artist name', () => {
+  const item = { title: 'Coffee Stain', artist: 'Sarah Harmer' };
+  assert.equal(boothFits({ kind: 'song', title: 'Coffee', artist: 'Sarah Harmer' }, 'Coffee', item), 'song');
+  assert.equal(boothFits({ kind: 'song', title: 'Coffee', artist: 'Feist' }, 'Coffee', item), null, 'other artist');
+  assert.equal(boothFits({ kind: 'song', title: 'Black Coffee', artist: 'Sarah Harmer' }, 'Black Coffee', item), null, 'not every word');
+  assert.equal(boothFits({ kind: 'name', name: 'that Sarah Harmer song about coffee' }, 'that Sarah Harmer song about coffee', item), 'song');
+  assert.equal(boothFits({ kind: 'name', name: 'Sarah Harmer' }, 'Sarah Harmer', item), 'artist');
+  assert.equal(boothFits({ kind: 'name', name: 'Empire of the Sun' }, 'Empire of the Sun', item), null, 'a real stand-in');
+  assert.equal(boothFits({ kind: 'name', name: 'harmer' }, 'harmer', item), null, 'part of a name is not the artist');
 });

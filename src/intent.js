@@ -26,6 +26,9 @@ const FILLER = [
   /^(the\s+)?(song|track|tune)\s+/,
 ];
 
+// Phrases that describe a song rather than name an artist or title.
+const DESCRIBES = /^(that|this|those)\s|^the (one|song|track|tune)\b|\b(song|track|tune|one|number) (about|with|where|that|from|called|they|she|he)\b|\b(about|called|whose)\b/;
+
 const PRONOUN = /^(this|that|these|those|them|him|her|it|the same|this artist|that artist|this guy|this band|that band)$/;
 
 function clean(s) {
@@ -86,7 +89,10 @@ export function parseRules(raw) {
   if (m) return { kind: 'song', title: original(raw, m[2]), artist: original(raw, m[1]) };
 
   // Short, plain remainder: a name we'll resolve against the library. Long sentences go to the LLM.
-  if (t.split(' ').length <= 6) return { kind: 'name', name: original(raw, t) };
+  // It may be a description rather than a name ("that Sarah Harmer song about coffee"), or a title
+  // that reads like one ("This Charming Man", "Something About Us"): flagged, so a configured model
+  // gets the first say, and Lidarr is never asked for it as an artist.
+  if (t.split(' ').length <= 6) return { kind: 'name', name: original(raw, t), ...(DESCRIBES.test(t) ? { describes: true } : {}) };
   return { kind: 'unknown' };
 }
 
@@ -181,6 +187,10 @@ export async function parseLlm(raw, llmCfg, context, { rethrow = false } = {}) {
 
 export async function parseIntent(raw, llmCfg, context) {
   const r = parseRules(raw);
+  if (r.describes && llmCfg?.url && llmCfg?.model) {
+    const l = await parseLlm(raw, llmCfg, context);
+    if (l.kind !== 'unknown') return { ...l, via: 'llm' };
+  }
   if (r.kind !== 'unknown') return { ...r, via: 'rules' };
   if (!llmCfg?.url || !llmCfg?.model) return { kind: 'unknown', via: 'rules' }; // no model configured
   const l = await parseLlm(raw, llmCfg, context);

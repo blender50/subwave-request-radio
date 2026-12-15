@@ -90,3 +90,20 @@ test('LLM fallback: asks with thinking off; a server that rejects that is asked 
     globalThis.fetch = saved;
   }
 });
+
+test('descriptions are flagged, and a configured model gets the first say on them', async () => {
+  const { parseRules, parseIntent } = await import('../src/intent.js');
+  assert.equal(parseRules('could you play that Sarah Harmer song about coffee').describes, true);
+  assert.equal(parseRules('play this charming man').describes, true, 'a title that reads like one: still a name, but flagged');
+  assert.equal(parseRules('play Sarah Harmer').describes, undefined);
+  const saved = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: '{"kind":"song","title":"Coffee","artist":"Sarah Harmer"}' } }] }) });
+  try {
+    const r = await parseIntent('could you play that Sarah Harmer song about coffee', { url: 'http://m/v1', model: 'q', timeoutS: 5 });
+    assert.deepEqual([r.kind, r.title, r.artist, r.via], ['song', 'Coffee', 'Sarah Harmer', 'llm']);
+    const plain = await parseIntent('could you play that Sarah Harmer song about coffee', { url: '', model: '' });
+    assert.deepEqual([plain.kind, plain.via], ['name', 'rules'], 'no model: the rules\' name, flagged');
+  } finally {
+    globalThis.fetch = saved;
+  }
+});

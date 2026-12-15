@@ -57,7 +57,7 @@ SUB/WAVE ──webhook: request.received, track.play──▶ sidecar :7711 ─�
 
 ### Show gating
 
-The sidecar only acts while `/api/now-playing` reports an `activeShow` whose name matches `SHOW_MATCH`. `activeShow` has `name`, `persona` and `guests`, with no id, so renaming the show means updating `SHOW_MATCH`. All state resets when the show starts and when it ends, and again whenever `DRY_RUN` changes. When the show ends, the sidecar also removes its picks that haven't started yet (`CLEAR_ON_SHOW_END`), so the next show begins on its own music right after the current song.
+The sidecar only acts while `/api/now-playing` reports an `activeShow` whose name matches the show name in Settings → Show (`SHOW_MATCH`). `activeShow` has `name`, `persona` and `guests`, with no id, so renaming the show in SUB/WAVE means renaming it there too. All state resets when the show starts and when it ends, and again whenever `DRY_RUN` changes. When the show ends, the sidecar also removes its picks that haven't started yet (`CLEAR_ON_SHOW_END`), so the next show begins on its own music right after the current song.
 
 ### Requests
 
@@ -127,7 +127,7 @@ Check what it would do, with no side effects: `GET /debug/gaps?artist=…` (see 
 Open `http://<host>:7711/` (on Unraid, the **WebUI** link on the container in the Docker tab), and sign in with `UI_PASSWORD`. Leave `UI_PASSWORD` empty to keep the web UI switched off. It's styled to sit alongside SUB/WAVE's own dashboard.
 
 - **Live:** what the show is built around, steering (more / mix it up / only them / more like this; closer / wider in song radio), start a run from any artist or song (it takes over straight away: the old run's queued picks make way, so the new run starts after the current song, and the DJ announces it when its first track airs), clear the run (runs you start are credited to the operator name in Settings, as a studio pick), the artist share, tracks since the last request, the Lidarr limit, the queue (who queued each track: sidecar, request or station, with progress), and a live activity feed.
-- **Settings:** a **Connections** panel listing each service the sidecar uses (SUB/WAVE, Navidrome, Lidarr, email, the request-parsing model, Deezer, ListenBrainz, Last.fm) with its address, whether it's set up and whether it answers, plus **Send test email**. Below it, the tuning knobs, applied the moment you save, with no restart. They're saved to `data/settings.json` and override `.env`; "Use default" goes back to the `.env` value. Passwords, keys, tokens and URLs are only in `.env` and never appear in the page.
+- **Settings:** a **Connections** panel listing each service the sidecar uses (SUB/WAVE, Navidrome, Lidarr, email, the request-parsing model, Deezer, ListenBrainz, Last.fm) with its address, whether it's set up and whether it answers, plus **Send test email**. Below it, the show's settings, applied the moment you save, with no restart, and saved to `data/settings.json` (see [Configuration](#configuration)). Passwords, keys and tokens are start-up values only and never appear in the page; the one address there, the request-parsing model server, refuses embedded credentials.
 - **Tools:** the similar-artist explorer, library gaps (and what Lidarr would add), the Lidarr limit with recent activity, and a daily report preview with **Send now**.
 
 ![Settings: the Connections panel, then the tuning knobs](docs/img/settings.png)
@@ -161,30 +161,52 @@ It sends through any SMTP server (STARTTLS on 587, TLS on 465). On Unraid you ca
 
 ## Install
 
-**You need:** SUB/WAVE (with an admin login), the Navidrome it plays from, Docker with Compose, and Node 22 only if you want to run the tests. Lidarr, SMTP and an LLM endpoint are optional.
+**You need:** SUB/WAVE (with an admin login) and the Navidrome it plays from. Lidarr, SMTP and an LLM endpoint are optional. The sidecar runs anywhere SUB/WAVE can reach it, in whichever of these ways suits your setup. They all do the same thing; only where you type the start-up values differs.
 
-**1. Get the code and configure it**
+### 1. Run the sidecar
+
+Every method needs the same few **start-up values**: `HOOK_TOKEN` (generate one with `openssl rand -hex 24`), `SUBWAVE_URL`, `SUBWAVE_ADMIN_USER`/`PASS`, `NAVIDROME_URL` and `NAVIDROME_USER`/`PASS`, plus `SUBWAVE_STATION_PASS` if the station is private and `UI_PASSWORD` to switch on the web UI. Optional connections (Lidarr, SMTP, Last.fm) are start-up values too. Everything about how the show behaves is set later in the web UI (see [Configuration](#configuration)).
+
+The image is published on GitHub's container registry, `ghcr.io/blender50/subwave-request-radio`, for amd64 and arm64: `:latest` is the newest release, `:X.Y.Z` a fixed one, `:edge` the main branch.
+
+**Unraid (Community Applications).** Search Apps for **subwave-request-radio** and install it. The template asks for the start-up values; passwords and keys are masked. It runs as `99:100` with its data in `/mnt/user/appdata/subwave-request-radio/data`. Updates appear in the Docker tab like any other container.
+
+**Docker Compose.**
 
 ```bash
 git clone https://github.com/blender50/subwave-request-radio.git
 cd subwave-request-radio
-cp .env.example .env && chmod 600 .env    # then fill it in
-mkdir -p data && sudo chown 1000:1000 data  # the container runs as PUID:PGID (default 1000:1000)
+cp .env.example .env && chmod 600 .env       # fill in section 1 of it
+mkdir -p data && sudo chown 1000:1000 data     # the container runs as PUID:PGID (default 1000:1000)
+docker compose pull && docker compose up -d
 ```
 
-`.env` holds every setting, with comments. The required ones are `HOOK_TOKEN`, `SUBWAVE_URL`, `SUBWAVE_ADMIN_USER`/`PASS`, `NAVIDROME_URL` and `NAVIDROME_USER`/`PASS`. If SUB/WAVE's station is private, add `SUBWAVE_STATION_PASS` too.
+`.env.example` has two sections: the start-up values, and the adjustable settings as commented-out defaults for reference. To build the image yourself, uncomment `build: .` in `docker-compose.yml` and use `docker compose up -d --build`. On Unraid, Compose Manager works too (Compose Source: External folder pointing at the clone; `PUID=99`, `PGID=100`, `DATA_PATH` under appdata).
 
-**2. Start it**
-
-The image is published on GitHub's container registry (`ghcr.io/blender50/subwave-request-radio`, amd64 and arm64), so there's nothing to build. The clone is for the compose file, `.env.example` and the skill.
+**`docker run`.** With the same `.env` file:
 
 ```bash
-docker compose pull && docker compose up -d
-curl -s http://localhost:7711/health    # {"ok":true}
-docker logs -f subwave-request-radio
+mkdir -p data && sudo chown 1000:1000 data
+docker run -d --name subwave-request-radio --restart unless-stopped \
+  -p 7711:7711 -v "$PWD/data:/data" --env-file .env \
+  -e PUID=1000 -e PGID=1000 ghcr.io/blender50/subwave-request-radio:latest
 ```
 
-**3. Add the webhook in SUB/WAVE**
+Started as root with `PUID` set, the container gives `/data` to that user and drops to it. (`--env-file` reads values as written, so don't quote them in the file.)
+
+**From source.** Node 22 or later, no dependencies to install:
+
+```bash
+git clone https://github.com/blender50/subwave-request-radio.git && cd subwave-request-radio
+cp .env.example .env && chmod 600 .env       # fill in section 1
+node --env-file=.env src/server.js           # data goes to ./data; set DATA_DIR to move it
+```
+
+`npm test` runs the tests. Use a process manager (systemd, pm2) to keep it running.
+
+Then check it: `curl -s http://<host>:7711/health` should answer `{"ok":true}`, and the log should end with `subwave-request-radio listening`.
+
+### 2. Add the webhook in SUB/WAVE
 
 In System → Connect → Webhooks, add a webhook:
 
@@ -194,7 +216,13 @@ In System → Connect → Webhooks, add a webhook:
 
 Save, then Send test. The log should show `webhook test received`.
 
-**4. Install the skill**
+### 3. Install the skill
+
+The skill is in the repository (`skill/request-radio`). Without a clone (on Unraid, say), fetch it:
+
+```bash
+curl -L https://github.com/blender50/subwave-request-radio/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 subwave-request-radio-main/skill
+```
 
 Edit `SIDECAR_URL` at the top of `skill/request-radio/tool.mjs` to an address SUB/WAVE can reach the sidecar on, then copy the folder into your station's skills folder in SUB/WAVE's data directory:
 
@@ -204,20 +232,36 @@ cp -r skill/request-radio <subwave-data>/stations/<station>/skills/
 
 Then go to Skills → Rescan, enable the skill, and assign it to the show's host DJ. Skills are assigned per DJ, not per show; this one stays silent outside the show.
 
-**5. Create the show**
+### 4. Create the show
 
-Name it **Request Radio** (it must match `SHOW_MATCH`). Set a brief, and leave the following empty: preparation skill, programme, music filters and playlist anchor. The host persona's **Language** should be English only: a second writing language (e.g. `pt-BR`) makes the DJ write whole lines in it, which an English voice reads as gibberish.
+Name it **Request Radio** (or change the name the sidecar looks for in Settings → Show). Set a brief, and leave the following empty: preparation skill, programme, music filters and playlist anchor. The host persona's **Language** should be English only: a second writing language (e.g. `pt-BR`) makes the DJ write whole lines in it, which an English voice reads as gibberish.
 
-**Updating:** `git pull` (for the compose file and the skill), then `docker compose pull && docker compose up -d`. `IMAGE_TAG` in `.env` picks the release (`latest`, a version like `0.5.0`, or `edge` for the main branch). To build from source instead, uncomment `build: .` in `docker-compose.yml` and use `docker compose up -d --build`. `.env` changes need the container recreated too (`up -d` does it), because `env_file` is only read when the container is created.
+### 5. Set it up in the web UI
 
-### On Unraid (Compose Manager)
+Open `http://<host>:7711/`, sign in with `UI_PASSWORD`, and go to **Settings**. The **Connections** panel shows whether each service answers; below it are the show's settings (Lidarr adds, the daily report's recipient and time, request parsing, artist radio, the queue). They apply as soon as you save.
 
-Clone into `/mnt/user/appdata/subwave-request-radio/app`. In Docker → Compose → Add New Stack, name it `subwave-request-radio` and set Compose Source to **External folder** pointing at that path. In its `.env` set `PUID=99`, `PGID=100` and `DATA_PATH=/mnt/user/appdata/subwave-request-radio/data` (create it and `chown 99:100` it first). Outside Compose, `docker run` works too: pass `-e PUID=99 -e PGID=100` and the container hands `/data` to that user and runs as it. When updating from a shell, pass the stack's project name so Compose recreates the same container: `docker compose -p subwave-request-radio pull && docker compose -p subwave-request-radio up -d`.
+### Configuration
+
+There are two kinds of setting, and each lives in one place:
+
+- **Start-up values** (connections, passwords, keys, the port and data folder, debugging): the Unraid template, or the environment (`.env` for Compose, `docker run --env-file` and from source). Read when the sidecar starts, so a change needs a restart. They never appear in the web UI.
+- **Adjustable settings** (everything about how the show behaves): the web UI's **Settings** page. Saved to `data/settings.json`, applied at once, checked when saved.
+
+Every adjustable setting also has an environment variable (the commented-out section of `.env.example`), which only sets its starting value. A value saved in Settings wins over it; **Use default** next to a setting deletes the saved value and goes back to the environment's (or the built-in) value. So, to avoid two places disagreeing, set adjustable things in the web UI, and leave their variables unset.
+
+### Updating
+
+- **Unraid:** the Docker tab's update, like any other container.
+- **Compose:** `git pull` (for the compose file and the skill), then `docker compose pull && docker compose up -d`. `IMAGE_TAG` in `.env` picks the tag. `.env` changes need the container recreated (`up -d` does it), because `env_file` is only read when the container is created.
+- **`docker run`:** `docker pull ghcr.io/blender50/subwave-request-radio:latest`, then remove the container and run the same command again. `data/` keeps everything.
+- **From source:** `git pull`, then restart it.
+
+Check the [changelog](CHANGELOG.md) for anything new in the skill: if `skill/request-radio` changed, copy it to SUB/WAVE again.
 
 ## Tuning
 
 ```bash
-TOKEN=$(grep ^HOOK_TOKEN= .env | cut -d= -f2-)
+TOKEN=$(grep ^HOOK_TOKEN= .env | cut -d= -f2-)   # or paste your HOOK_TOKEN (Unraid: the container's settings)
 # How artist radio would rank similar artists (✓ = playable)
 curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7711/debug/candidates?artist=Sarah%20Harmer&limit=25" \
   | jq -r '"min genre: \(.minGenre)", (.rows[] | "\(if .accepted then "✓" else "✗" end) \(.genre)\t\(.via)\t\(.artist)")'

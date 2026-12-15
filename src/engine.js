@@ -210,7 +210,7 @@ export class Engine {
     return null;
   }
 
-  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false } = {}) {
+  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false, describes = false } = {}) {
     const sh = this.cfg.shaping;
     this.st.seed = { ...seed, requestedBy: who, at: Date.now(), sid: randomUUID() };
     this.st.share = seed.mode === 'artist' ? (adjust === 'just' ? 1 : adjust === 'more' ? step(sh.shareSteps, sh.defaultShare, +1) : adjust === 'less' ? step(sh.shareSteps, sh.defaultShare, -1) : sh.defaultShare) : null;
@@ -221,7 +221,7 @@ export class Engine {
     log.info('seed', { seed: this.st.seed, share: this.st.share });
     // Off the critical path: note (and maybe fetch) close relatives the library is missing.
     // For a missing artist, look for gaps around *that* artist, not the stand-in.
-    if (this.librarian && !test && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed(standInFor || seed.artist, { wanted: standInFor || null, origin: studio ? 'operator' : 'listener' }).catch(() => {});
+    if (this.librarian && !test && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed((!describes && standInFor) || seed.artist, { wanted: (!describes && standInFor) || null, origin: studio ? 'operator' : 'listener' }).catch(() => {});
     if (!announce) return;
     const name = seed.mode === 'artist' ? seed.artist : seed.mode === 'country' ? `${seed.countryName}${seed.style ? ` ${seed.style}` : ''} music` : seed.mode === 'genre' ? `${seed.genre} music` : `"${seed.title}" by ${seed.artist}`;
     // A run started from the web UI is a studio pick: credit it as one, never as a listener's request.
@@ -627,6 +627,20 @@ export class Engine {
 
   async adoptStandIn(p, item) {
     const s = await this.nd.findSong(item.title, item.artist).catch(() => null);
+    // The booth found what was asked for (we couldn't: two songs fit "Coffee", say, and it picked
+    // "Coffee Stain"): build on it as a plain hit. No "can't find" line, no Lidarr lookup.
+    const fit = s && boothFits(p.intent, p.wanted, item);
+    if (fit) {
+      const seed = fit === 'artist'
+        ? { mode: 'artist', artist: s.artist, artistId: s.artistId }
+        : { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true };
+      this.setSeed(seed, p.requestedBy, p.intent.adjust, { holdUntilAirs: true, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
+      if (fit === 'artist') this.st.picks = { total: 1, seed: 1 }; // the booth's track opens the run
+      this.store.record('request.booth-match', { text: p.text, wanted: p.wanted, track: { title: item.title, artist: item.artist } });
+      this.store.save();
+      await this.tick('stand-in');
+      return;
+    }
     const wantArtist = p.intent.kind === 'artist' || p.intent.kind === 'name';
     if (wantArtist && p.wanted) {
       // The booth's stand-in can be a poor fit (it answered "Cake" with Aerosmith). If Deezer knows
@@ -635,7 +649,7 @@ export class Engine {
       const owned = await this.picker.libraryArtistsLike(p.wanted, 8).catch(() => []);
       if (owned.length && !owned.some((a) => norm(a.name) === norm(item.artist))) {
         const a = owned[0];
-        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: item.artist, test: p.test, studio: p.studio });
+        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: item.artist, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
         this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, overriddenBy: a.name });
         this.store.save();
         await this.tick('stand-in');
@@ -643,9 +657,9 @@ export class Engine {
       }
     }
     if (s && wantArtist && s.artistId) {
-      this.setSeed({ mode: 'artist', artist: s.artist, artistId: s.artistId }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio });
+      this.setSeed({ mode: 'artist', artist: s.artist, artistId: s.artistId }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
     } else if (s) {
-      this.setSeed({ mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true }, p.requestedBy, null, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio });
+      this.setSeed({ mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true }, p.requestedBy, null, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
     } else {
       return this.fallbackMiss(p);
     }
@@ -673,11 +687,11 @@ export class Engine {
       if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
     }
     if (alt) {
-      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test, studio: p.studio });
+      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
     } else {
       this.announce(`Can't find ${p.wanted}, and nothing close in the stacks either. Keep the requests coming.`);
       // Nothing like it on hand at all: that's exactly what the library is missing.
-      if (this.librarian && p.wanted && !p.test) this.librarian.onSeed(p.wanted, { wanted: p.wanted, origin: p.studio ? 'operator' : 'listener' }).catch(() => {});
+      if (this.librarian && p.wanted && !p.test && !p.intent?.describes) this.librarian.onSeed(p.wanted, { wanted: p.wanted, origin: p.studio ? 'operator' : 'listener' }).catch(() => {});
     }
     this.store.record('request.fallback', { text: p.text, wanted: p.wanted, alt });
     this.store.save();
@@ -778,3 +792,26 @@ const isListenerRow = (u) => u.source === 'request' && u.requestedBy && u.reques
 
 const sameTrack = (a, b) => norm(a.title) === norm(b.title) && norm(a.artist) === norm(b.artist);
 export { step };
+
+// Does the booth's track answer the request itself? 'song' (build song radio on it), 'artist' (artist
+// radio), or null (a real stand-in). Song requests: the requested artist (if named) and every word of
+// the requested title. Names: the track's artist is the name, or is named inside it ("that Sarah
+// Harmer song about coffee" → a song; "Sarah Harmer" → the artist).
+export function boothFits(intent, wanted, item) {
+  const artist = norm(item?.artist);
+  if (!artist || !intent) return null;
+  const words = (s) => norm(s).split(' ').filter(Boolean);
+  const holds = (outer, inner) => ` ${words(outer).join(' ')} `.includes(` ${words(inner).join(' ')} `);
+  if (intent.kind === 'song') {
+    if (intent.artist && norm(intent.artist) !== artist) return null;
+    const title = words(item.title);
+    return words(intent.title).every((w) => title.includes(w)) ? 'song' : null;
+  }
+  if (intent.kind === 'name' || intent.kind === 'artist') {
+    const name = wanted || intent.name || intent.artist;
+    if (!name) return null;
+    if (norm(name) === artist) return 'artist';
+    return holds(name, item.artist) ? 'song' : null;
+  }
+  return null;
+}

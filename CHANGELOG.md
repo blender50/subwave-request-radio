@@ -4,6 +4,17 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-14
+
+### Fixed
+- **"That Sarah Harmer song about coffee" made the DJ apologise for the right song.** The plain rules read the whole phrase as an artist name; SUB/WAVE's booth found "Coffee Stain", the sidecar treated it as a stand-in for that "name", and the DJ said "I can't find that Sarah Harmer song about coffee, but maybe we can roll with…" over the very song asked for. Now a booth track that answers the request (by the requested artist, and for a song request holding every word asked for) is taken as the answer: song radio built on it, announced as a plain hit.
+- **Descriptions go to the model.** A short request that describes a song ("that … song about …", "the one with …", "called …") is still tried against the library as a name, so titles like "This Charming Man" keep working without a model, but it's flagged: a configured request-parsing model reads it first.
+- **No Lidarr lookups for descriptions.** Lidarr was asked for an artist called "that Sarah Harmer song about coffee"; flagged phrases are never treated as artist names to fetch.
+
+### Changed
+- **One place for each setting.** Start-up values (connections, passwords, keys, the container) stay in the environment or the Unraid template; everything about how the show behaves is set in the web UI's Settings page. `.env.example` is now in two sections: the start-up values, then the adjustable settings as commented-out defaults (the defaults are unchanged, so an existing `.env` behaves the same). The Unraid template drops the 13 adjustable fields; an existing install keeps its saved values as starting values until you remove them.
+- **README: Install covers every way to run it,** side by side: Unraid (Community Applications), Docker Compose, `docker run`, and from source with Node, then the same webhook, skill, show and Settings steps; a Configuration section explains start-up values versus Settings and which wins.
+
 ## [0.8.1] - 2026-12-14
 
 ### Fixed
