@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-14
+
+### Fixed
+- **Half-remembered song titles.** "That Sarah Harmer song about coffee" came back from the model as "Coffee", which isn't a title in the library, so the request fell back to an artist run. When a song request names the artist and no title matches exactly, the sidecar now looks through that artist's songs for the one whose title holds every word ("Coffee" → "Black Coffee"). Versions of one song (live, remastered, a demo) count once and the plain one plays; if two different songs fit, or the artist isn't in the library, it doesn't guess. Applies to the plain rules too ("play Coffee by Sarah Harmer").
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

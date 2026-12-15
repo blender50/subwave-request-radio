@@ -50,7 +50,31 @@ export class Navidrome {
     const songs = r.searchResult3?.song || [];
     const t = norm(title);
     const a = artist ? norm(artist) : null;
-    return songs.find((s) => norm(s.title) === t && (!a || norm(s.artist) === a)) || null;
+    const exact = songs.find((s) => norm(s.title) === t && (!a || norm(s.artist) === a));
+    if (exact || !a) return exact || null;
+    // A half-remembered title ("that Sarah Harmer song about coffee" → "Coffee") only counts when the
+    // artist is named: look through that artist's own songs for one title that holds every word.
+    return this.songByTitleWords(t, artist).catch(() => null);
+  }
+
+  // The one song by `artist` whose title contains all the words of `t` (normalised). Versions of
+  // one song ("Black Coffee", "Black Coffee (Live)", "Black Coffee - 2019 Remaster") count once and
+  // the plain one is returned; two different songs that fit is no answer ("Out" → "Inside Out" or
+  // "Out of Mind"?). Null too when the artist isn't in the library.
+  async songByTitleWords(t, artist) {
+    const want = t.split(' ').filter(Boolean);
+    if (!want.length) return null;
+    const ar = await this.findArtist(artist);
+    if (!ar || norm(ar.name) !== norm(artist)) return null;
+    const base = (title) => norm(String(title).replace(/\s*[([].*?[)\]]\s*/g, ' ').replace(/\s+[-–—]\s+.*$/, ''));
+    const fits = new Map(); // base title → its plainest version
+    for (const s of await this.artistSongs(ar.id)) {
+      const b = base(s.title);
+      if (!want.every((w) => b.split(' ').includes(w))) continue;
+      const prev = fits.get(b);
+      if (!prev || s.title.length < prev.title.length) fits.set(b, s);
+    }
+    return fits.size === 1 ? [...fits.values()][0] : null;
   }
 
   async artistSongs(artistId) {
