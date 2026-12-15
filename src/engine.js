@@ -165,8 +165,15 @@ export class Engine {
           else if (hit.mode === 'song') this.st.seed.alreadyQueued = true;
         }
       } else {
-        pending.state = 'miss-waiting'; // give the booth REQUEST_MATCH_TIMEOUT_S to find a stand-in
         pending.wanted = intent.artist || intent.name || intent.title;
+        if (pending.viaBooth) {
+          pending.state = 'miss-waiting'; // give the booth REQUEST_MATCH_TIMEOUT_S to find a stand-in
+        } else {
+          // A run from the web UI (or a test request) never reaches the booth: no stand-in is coming,
+          // so go straight to the nearest thing we own instead of waiting it out.
+          pending.state = 'fallback';
+          this.run('fallback', () => this.fallbackMiss(pending));
+        }
       }
     }
     this.store.record('request', { who, text, intent, outcome: pending.state, seed: this.st.seed, ...(studio ? { origin: 'ui' } : {}) });
@@ -216,7 +223,7 @@ export class Engine {
     return null;
   }
 
-  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false, describes = false } = {}) {
+  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false, describes = false, onOrder = false } = {}) {
     const sh = this.cfg.shaping;
     this.st.seed = { ...seed, requestedBy: who, at: Date.now(), sid: randomUUID() };
     this.st.share = seed.mode === 'artist' ? (adjust === 'just' ? 1 : adjust === 'more' ? step(sh.shareSteps, sh.defaultShare, +1) : adjust === 'less' ? step(sh.shareSteps, sh.defaultShare, -1) : sh.defaultShare) : null;
@@ -234,7 +241,8 @@ export class Engine {
     const credit = who && !studio ? ` Thanks for the request, ${who}.` : '';
     const lead = who && studio ? `${who} in the studio picked ${name}. ` : '';
     let text;
-    if (standInFor) text = `Hey, I can't find ${standInFor} in the stacks, but maybe we can roll with ${name}.${credit}`;
+    if (standInFor && onOrder) text = `${standInFor} is on order and not in the stacks yet, so let's roll with ${name} for now.${credit}`;
+    else if (standInFor) text = `Hey, I can't find ${standInFor} in the stacks, but maybe we can roll with ${name}.${credit}`;
     else if (this.st.share === 1) text = `${lead}You got it: all ${seed.artist} for a while.${credit}`;
     else text = `${lead}We're on ${this.label()} now.${credit} Keep the requests coming.`;
 
@@ -745,10 +753,14 @@ export class Engine {
       const artists = await this.picker.libraryArtistsLike(p.intent.artist || lookup, 1).catch(() => []);
       if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
     }
+    // Already in Lidarr, just not downloaded and scanned yet: it's on order, and the DJ can say so.
+    const onOrder = Boolean(p.wanted && !p.intent?.describes && (await this.librarian?.inLidarr(p.wanted).catch(() => false)));
     if (alt) {
-      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
+      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes), onOrder });
     } else {
-      this.announce(`Can't find ${p.wanted}, and nothing close in the stacks either. Keep the requests coming.`);
+      this.announce(onOrder
+        ? `${p.wanted} is on order and not in the stacks yet, and there's nothing like it on the shelves, so we'll stay where we are for now. Keep the requests coming.`
+        : `Can't find ${p.wanted}, and nothing close in the stacks either. Keep the requests coming.`);
       // Nothing like it on hand at all: that's exactly what the library is missing.
       if (this.librarian && p.wanted && !p.test && !p.intent?.describes) this.librarian.onSeed(p.wanted, { wanted: p.wanted, origin: p.studio ? 'operator' : 'listener' }).catch(() => {});
     }

@@ -4,6 +4,16 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-15
+
+### Fixed
+- **A requested artist already in Lidarr but not yet playable counted as one you have.** Asked for Robert Johnson while Lidarr was still downloading him: the librarian saw him in Lidarr and applied "relatives of an artist you already have" (suggest), so Muddy Waters and the rest were only suggested. What decides is whether the station can play the artist: not in Navidrome means missing. The artist isn't added again but takes one of the request's slots, so with two per request the top relative is added.
+- **Start run waited two minutes for a booth that never answers.** A run started from the web UI (or a test request) for an artist not in the library waited `REQUEST_MATCH_TIMEOUT_S` for a stand-in from the booth, which only answers requests from players. It now goes straight to the nearest artist you own.
+
+### Changed
+- **"On order."** When the requested artist is in Lidarr but not in the library yet, the DJ says so ("Robert Johnson is on order and not in the stacks yet…") instead of "can't find".
+- **Relatives not added become suggestions.** The closest missing relatives a request didn't add (no slot left, or the daily limit) go on the Suggestions list, not only those the limit held back.
+
 ## [0.10.2] - 2026-12-15
 
 ### Fixed

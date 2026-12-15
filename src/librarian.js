@@ -72,9 +72,14 @@ export class Librarian {
     this.busy.add(norm(artist));
     try {
       const missing = await this.missingPeers(artist);
+      // `wanted` means the station can't play the requested artist (not in Navidrome). If Lidarr already
+      // has them (added by hand, still downloading), they aren't added again, but the request still
+      // counts as a missing artist, and they take one of the request's slots.
+      let onOrder = false;
       if (wanted && !missing.some((p) => norm(p.name) === norm(wanted))) {
         const known = this.lidarr.configured ? await this.lidarr.known().catch(() => null) : null;
-        if (!known?.names.has(norm(wanted))) missing.unshift({ name: wanted, match: 1, requested: true });
+        if (known?.names.has(norm(wanted))) onOrder = true;
+        else missing.unshift({ name: wanted, match: 1, requested: true });
       }
       if (missing.length) {
         appendFileSync(this.gapsFile, JSON.stringify({ t: new Date().toISOString(), seed: artist, missing: missing.map((p) => p.name) }) + '\n');
@@ -86,7 +91,8 @@ export class Librarian {
       const fresh = missing.filter((p) => !this.state.attempted[norm(p.name)] && !this.state.dismissed?.[norm(p.name)]);
       if (!fresh.length) return;
 
-      const requestedMissing = fresh.some((p) => p.requested);
+      const requestedMissing = onOrder || fresh.some((p) => p.requested);
+      const slots = Math.max(0, this.cfg.peersPerRequest - (onOrder ? 1 : 0));
       const action = requestedMissing ? this.cfg.missingAction || 'add' : this.cfg.relativesAction || 'add';
       if (action === 'off') return;
       // The suggestion list holds the requested artist and a few of the closest relatives.
@@ -102,19 +108,19 @@ export class Librarian {
       }
 
       let added = 0;
-      const left = [];
       for (const p of fresh) {
-        if (added >= this.cfg.peersPerRequest) break;
+        if (added >= slots) break;
         if (this.addsToday() >= this.cfg.maxPerDay) {
           log.info('lidarr daily limit reached; not adding', { max: this.cfg.maxPerDay });
-          left.push(...fresh.slice(fresh.indexOf(p)));
           break;
         }
         const r = await this.addAndRecord(p.name, { for: artist, requested: Boolean(p.requested) });
         if (r.result === 'added' || r.result === 'added-no-album') added += 1;
       }
-      // What the cap held back becomes a suggestion, so it isn't lost.
-      if (left.length) this.suggest(left.slice(0, SUGGEST_PER_REQUEST), why);
+      // The closest ones not added (no slot left, or the daily limit) become suggestions, so they
+      // aren't lost.
+      const rest = fresh.filter((p) => !this.state.attempted[norm(p.name)]).slice(0, SUGGEST_PER_REQUEST);
+      if (rest.length) this.suggest(rest, why);
     } catch (e) {
       log.warn('librarian failed', { artist, err: e.message });
     } finally {
@@ -157,6 +163,13 @@ export class Librarian {
     }
     this.save();
     log.info('lidarr suggestions', { for: why.for, suggested: list.map((p) => p.name) });
+  }
+
+  // Is this artist in Lidarr already (perhaps still downloading)?
+  async inLidarr(name) {
+    if (!this.lidarr.configured || !name) return false;
+    const known = await this.lidarr.known().catch(() => null);
+    return Boolean(known?.names.has(norm(name)));
   }
 
   // Most-suggested first (an artist that keeps coming up around different requests), then newest.

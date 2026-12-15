@@ -764,3 +764,21 @@ test('inside a run, a station pick that slips in is taken out and the slot refil
   await engine.chain;
   assert.equal(tries, 1, 'not retried every poll');
 });
+
+test('Start run for an artist not in the library: no wait for a booth that isn\'t coming, and "on order" when Lidarr has it', async () => {
+  const { engine, said, store } = setup({
+    matchTimeout: 120,
+    ndOverrides: { findArtist: async () => null, findSong: async () => null },
+  });
+  engine.picker.libraryArtistsLike = async () => []; // nothing like him on the shelves
+  engine.librarian = { onSeed: async () => {}, inLidarr: async (n) => /robert johnson/i.test(n) };
+  const t0 = Date.now();
+  await engine.uiSeed('Robert Johnson');
+  await engine.chain;
+  assert.ok(Date.now() - t0 < 5000, 'straight away, not after REQUEST_MATCH_TIMEOUT_S');
+  assert.equal(store.state.pending.at(-1).state, 'fallback');
+  await engine.flushAnnouncements?.();
+  const all = [...said, ...(store.state.announcements || [])].join(' | ');
+  assert.match(all, /Robert Johnson is on order/);
+  assert.doesNotMatch(all, /Can't find Robert Johnson/);
+});

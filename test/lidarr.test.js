@@ -241,3 +241,12 @@ test('reset the 24-hour count: every slot free at once, history kept', async () 
   assert.equal(l.addsToday(), 0);
   assert.equal(l.state.adds.length, 3, 'history kept');
 });
+
+test('a requested artist Lidarr already has (still downloading) counts as missing: its slot is used, its top relative added', async () => {
+  const { l, calls } = lib({ peersPerRequest: 2, relativesAction: 'suggest', inLidarr: ['Robert Johnson'] });
+  await l.onSeed('Robert Johnson', { wanted: 'Robert Johnson', origin: 'operator' });
+  const adds = calls.filter((c) => c[0] === 'add').map((c) => c[1]);
+  assert.deepEqual(adds, ['Kathleen Edwards'], 'not Robert Johnson again; the top relative, not just a suggestion');
+  assert.deepEqual((await l.suggestions()).map((s) => s.name), ['Patty Griffin', 'Neko Case'], 'the next closest, suggested');
+  assert.equal(await l.inLidarr('Robert Johnson'), true);
+});
