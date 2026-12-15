@@ -7,6 +7,7 @@ import { norm } from './navidrome.js';
 import { checkConnections } from './connections.js';
 import { listModels, parseLlm } from './intent.js';
 import { TUNABLES, coerce } from './settings.js';
+import { showMatches } from './subwave.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SESSION_DAYS = 30;
@@ -108,6 +109,21 @@ export function createUi(ctx) {
         .sort((a, b) => b.at - a.at)
         .slice(0, 15)
         .map((a) => ({ at: a.at, artist: a.name, result: a.result, album: a.album || null, for: a.for || null, requested: Boolean(a.requested), manual: Boolean(a.manual), err: a.err || null })),
+    };
+  }
+
+  // The show (matched by name, as everywhere else) and any takeover running now.
+  async function takeoverStatus() {
+    const s = await upstream(() => subwave.schedule());
+    const show = (s.shows || []).find((x) => showMatches({ id: x.id, name: x.name }, cfg.show)) || null;
+    const o = s.override || null;
+    const pinned = o ? (s.shows || []).find((x) => x.id === o.showId) : null;
+    return {
+      showId: show?.id || null,
+      showName: show?.name || cfg.show,
+      onAir: Boolean(store.state.showActive),
+      ours: Boolean(o && show && o.showId === show.id),
+      override: o ? { showId: o.showId, showName: pinned?.name || (o.showId ? 'another show' : 'Default programming'), startedAt: o.startedAt, expiresAt: o.expiresAt } : null,
     };
   }
 
@@ -239,6 +255,26 @@ export function createUi(ctx) {
       }
 
       if (route === '/lidarr' && req.method === 'GET') return json(res, 200, quota()), true;
+
+      // Takeover: put the Request Radio show on air now, from this page, or end a takeover of it.
+      if (route === '/takeover' && req.method === 'GET') return json(res, 200, await takeoverStatus()), true;
+      if (route === '/takeover' && req.method === 'POST') {
+        const { until = 'schedule-change', minutes } = await body(req);
+        const t = await takeoverStatus();
+        if (!t.showId) return json(res, 404, { error: `SUB/WAVE has no show named “${cfg.show}”` }), true;
+        if (until !== 'schedule-change' && !(Number.isInteger(minutes) && minutes >= 15 && minutes <= 720)) return json(res, 400, { error: 'Minutes must be 15 to 720' }), true;
+        await upstream(() => subwave.takeover(t.showId, { until, minutes }));
+        log.info('takeover started', { show: t.showName, until, ...(minutes ? { minutes } : {}) });
+        return json(res, 200, await takeoverStatus()), true;
+      }
+      if (route === '/takeover' && req.method === 'DELETE') {
+        const t = await takeoverStatus();
+        // Only a takeover of this show: one of another show is someone else's to end.
+        if (!t.ours) return json(res, 409, { error: 'No Request Radio takeover is running' }), true;
+        await upstream(() => subwave.endTakeover());
+        log.info('takeover ended', { show: t.showName });
+        return json(res, 200, await takeoverStatus()), true;
+      }
       if (route === '/suggestions' && req.method === 'GET') return json(res, 200, { suggestions: await librarian.suggestions(), dismissed: librarian.dismissedList(), lidarr: Boolean(cfg.lidarr.url && cfg.lidarr.key) }), true;
       if (route === '/suggestions/add' && req.method === 'POST') {
         const { name } = await body(req);

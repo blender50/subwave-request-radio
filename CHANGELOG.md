@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
+### Added
+- **Take over from the Live page.** The On air cell has a **Take over** button: it puts the show on air now, until the schedule changes or for 30 minutes to 4 hours, through SUB/WAVE's own takeover (`POST /api/schedule/override`), so it switches at the next track and appears on SUB/WAVE's Schedule page like one started there. While it runs, the cell shows when it ends and an **End takeover** button. It only ends a takeover of this show; one of another show is replaced only if you start this one.
+
 ## [0.9.1] - 2026-12-15
 
 ### Added

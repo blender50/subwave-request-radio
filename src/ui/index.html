@@ -50,6 +50,9 @@
   .brand svg { width: 22px; height: 22px; }
   .crumbs { color: var(--muted); padding-left: 18px; border-left: var(--border); }
   .crumbs b { color: var(--ink); }
+  .takeover { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 10px; font-size: 13px; }
+  .takeover select { flex: 1 1 140px; min-width: 0; }
+  .takeover .btn { padding: 6px 10px; }
   .ver { color: var(--muted); font-size: 12px; margin-left: 12px; text-decoration: none; }
   .ver:hover, .ver:focus-visible { color: var(--ink); text-decoration: underline; }
   #update { margin-left: 10px; text-decoration: none; }
@@ -326,6 +329,7 @@
             <span class="dot" id="cell-dot" style="width:34px;height:34px"></span>
             <div style="min-width:0"><div style="font-weight:800;font-size:22px;line-height:1.15" id="cell-show">—</div><div class="muted" id="host" style="font-size:13px"></div><div class="caps muted" id="cell-sub" style="font-size:11px;margin-top:2px"></div></div>
           </div>
+          <div class="takeover" id="takeover"></div>
           <div class="foot"><span class="caps muted">Requests move ahead</span><span class="caps" id="promote">—</span></div>
         </div>
       </div>
@@ -490,6 +494,43 @@ $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.
 
 // ---------- live ----------
 let last = null;
+// Takeover: put the show on air now, or end a takeover of it.
+let takeoverState = null;
+async function loadTakeover() {
+  const el = $('#takeover');
+  try {
+    const t = (takeoverState = await api('/takeover'));
+    const until = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (!t.showId) { el.innerHTML = `<span class="muted">No show named “${esc(t.showName)}” in SUB/WAVE.</span>`; return; }
+    if (t.ours) {
+      el.innerHTML = `<span>Takeover until <b>${until(t.override.expiresAt)}</b></span><button class="btn" data-takeover="end">End takeover</button>`;
+      return;
+    }
+    const other = t.override ? `<span class="muted" style="flex-basis:100%">${esc(t.override.showName)} is taken over until ${until(t.override.expiresAt)}; this replaces it.</span>` : '';
+    el.innerHTML = t.onAir && !t.override
+      ? '<span class="muted">On air from the schedule.</span>'
+      : `${other}<select id="takeover-for" aria-label="Take over for"><option value="schedule-change">Until the schedule changes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option></select><button class="btn primary" data-takeover="start">Take over</button>`;
+  } catch (err) { el.innerHTML = `<span class="muted">${esc(err.message)}</span>`; }
+}
+$('#takeover').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-takeover]');
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.takeover === 'start') {
+      const v = $('#takeover-for').value;
+      await api('/takeover', { method: 'POST', body: v === 'schedule-change' ? { until: v } : { until: 'fixed', minutes: Number(v) } });
+      toast(`${takeoverState?.showName || 'The show'} goes on air at the next track.`, true);
+    } else {
+      if (!confirm('End the takeover? The station goes back to its schedule at the next track.')) { b.disabled = false; return; }
+      await api('/takeover', { method: 'DELETE' });
+      toast('Takeover ended. Back to the schedule at the next track.', true);
+    }
+  } catch (err) { toast(err.message); }
+  loadTakeover();
+  setTimeout(loadTakeover, 20000); // the switch lands at the next track boundary
+});
+
 // Version (and, once a day, whether a newer release exists).
 async function loadVersion() {
   try {
@@ -638,7 +679,7 @@ $('#clear-btn').addEventListener('click', async () => {
 });
 
 // ---------- activity feed (server-sent events) ----------
-const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a request': '⇡', 'moved a request to play next': '⇡', lidarr: '＋', 'library gaps': '…', 'show started': '■', 'show ended': '■', 'removed our pick': '✂', 'report emailed': '✉', 'run cleared': '✕', 'settings changed': '⚙' };
+const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a request': '⇡', 'moved a request to play next': '⇡', lidarr: '＋', 'library gaps': '…', 'show started': '■', 'show ended': '■', 'removed our pick': '✂', 'report emailed': '✉', 'run cleared': '✕', 'settings changed': '⚙', 'takeover started': '▶', 'takeover ended': '■' };
 function describe(e) {
   switch (e.msg) {
     case 'queued': return `Queued <b>${esc(e.artist)}</b> – ${esc(e.title)} <span class="why">(${esc(e.source)})</span>`;
@@ -651,6 +692,8 @@ function describe(e) {
     case 'could not move request ahead of our pick': return `Couldn’t move the request ahead of ${esc(e.pick)} <span class="why">(${esc(e.reason)})</span>`;
     case 'lidarr': return `Lidarr: <b>${esc(e.artist)}</b> → ${esc(e.result)}${e.album ? `: “${esc(e.album)}”` : ''}${e.retry ? ' <span class="why">(retry)</span>' : ''}`;
     case 'library gaps': return `Missing near ${esc(e.seed)}: <span class="why">${esc((e.missing || []).join(', '))}</span>`;
+    case 'takeover started': return `Takeover: <b>${esc(e.show)}</b> on air ${e.until === 'schedule-change' ? 'until the schedule changes' : `for ${e.minutes} min`}`;
+    case 'takeover ended': return `Takeover of <b>${esc(e.show)}</b> ended: back to the schedule`;
     case 'show started': case 'show ended': return `${e.msg === 'show started' ? 'Show started' : 'Show ended'} <span class="why">${esc(e.show?.name || '')}</span>`;
     case 'removed our pick': return `Removed ${esc(e.track)} <span class="why">(${esc(e.why)})</span>`;
     case 'country pool': return `Country pool (${esc(e.country)}): ${esc(e.tracks)} tracks from ${esc(e.artists)} artists${e.style ? ` <span class="why">(${esc(e.inStyle)} in ${esc(e.style)})</span>` : ''}`;
@@ -1004,12 +1047,15 @@ async function start() {
   $('#app').hidden = false;
   await loadSettings().catch(() => {});
   loadVersion();
+  loadTakeover();
   const want = (location.hash || '#live').slice(1);
   selectTab(['live', 'settings', 'tools'].includes(want) ? want : 'live');
   await refresh();
   connectFeed();
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+  clearInterval(start.takeTimer);
+  start.takeTimer = setInterval(() => { if (!document.hidden) loadTakeover(); }, 30000);
   clearInterval(start.verTimer);
   start.verTimer = setInterval(loadVersion, 3600e3); // picks up the daily update check
 }

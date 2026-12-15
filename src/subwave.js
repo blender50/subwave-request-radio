@@ -114,6 +114,32 @@ export class Subwave {
     }
   }
 
+  // Shows, the weekly grid and any takeover (public). `override` is { showId, startedAt, expiresAt }
+  // or null.
+  schedule() {
+    return fetchJson(`${this.base}/schedule`, { headers: this.station });
+  }
+
+  // A takeover pins a show now (SUB/WAVE's Schedule page does the same): until the schedule next
+  // changes, or for 15–720 minutes. Re-posting replaces a running one. The switch lands on air at
+  // the next track boundary.
+  async takeover(showId, { until = 'schedule-change', minutes } = {}) {
+    if (this.dryRun) {
+      log.info('DRY_RUN takeover', { showId, until, minutes });
+      return { override: { showId, startedAt: Date.now(), expiresAt: Date.now() + (minutes || 60) * 60e3 }, dryRun: true };
+    }
+    const body = until === 'schedule-change' ? { showId, until } : { showId, until: 'fixed', minutes };
+    return fetchJson(`${this.base}/schedule/override`, { method: 'POST', headers: { authorization: this.admin }, body });
+  }
+
+  async endTakeover() {
+    if (this.dryRun) {
+      log.info('DRY_RUN end takeover');
+      return { override: null, dryRun: true };
+    }
+    return fetchJson(`${this.base}/schedule/override`, { method: 'DELETE', headers: { authorization: this.admin } });
+  }
+
   // "styled" lets the on-air persona phrase it in their own voice.
   async say(text, mode = 'styled') {
     if (this.dryRun) {
