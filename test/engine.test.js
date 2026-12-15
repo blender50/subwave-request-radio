@@ -782,3 +782,18 @@ test('Start run for an artist not in the library: no wait for a booth that isn\'
   assert.match(all, /Robert Johnson is on order/);
   assert.doesNotMatch(all, /Can't find Robert Johnson/);
 });
+
+test('"can\'t find" becomes "on order" if Lidarr got the artist between the request and the line airing', async () => {
+  const { engine, said, booth } = setup({
+    matchTimeout: 120,
+    ndOverrides: { findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : /foster/i.test(n) ? { id: 'a-ftp', name: 'Foster the People' } : null) },
+  });
+  let inLidarr = false; // the librarian adds the artist while the booth's stand-in is queued
+  engine.librarian = { onSeed: async () => { inLidarr = true; }, inLidarr: async (n) => inLidarr && /empire of the sun/i.test(n) };
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'pete', text: 'play Empire of the Sun' });
+  booth.push({ title: 'FTP 1', artist: 'Foster the People', requestedBy: 'pete', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: 'ftp1', title: 'FTP 1', artist: 'Foster the People', source: 'request', requestedBy: 'pete' });
+  assert.match(said.at(-1), /Empire of the Sun is on order and not in the stacks yet, so here's a little Foster the People while I line up some MGMT/);
+});

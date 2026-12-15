@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-15
+
+### Fixed
+- **"Can't find" for an artist Lidarr had just added.** The DJ's line for a stand-in is written when the run is set up, and the librarian adds the requested artist to Lidarr alongside, a few seconds later. So by the time the line aired, The Style Council was already on order, but the DJ still said "I can't find The Style Council in the stacks". The line is checked again when it airs: "The Style Council is on order and not in the stacks yet, so here's a little Portishead while I line up some Elvis Costello."
+
 ### Changed
 - **Tools → Lidarr limit** says how many artists were added by hand (from the Suggestions list) in the last 24 hours, which the limit doesn't count.
 

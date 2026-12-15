@@ -257,6 +257,15 @@ export class Engine {
         ? { from: placeholder, text: `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up some ${seed.artist}.${credit}` }
         : null,
       who: studio ? null : who, // a studio pick has no booth track to match by requester
+      // "Can't find" lines are checked again when they air: the librarian may have added the artist
+      // to Lidarr since (it runs alongside), and then it's on order.
+      onOrder: standInFor && !onOrder
+        ? {
+            name: standInFor,
+            text: `${standInFor} is on order and not in the stacks yet, so let's roll with ${name} for now.${credit}`,
+            placeholder: placeholder ? `${standInFor} is on order and not in the stacks yet, so here's a little ${placeholder} while I line up some ${seed.artist}.${credit}` : null,
+          }
+        : null,
       mode: seed.mode,
       artist: seed.artist,
       country: seed.country || null,
@@ -266,9 +275,10 @@ export class Engine {
   }
 
   // Called on each track start while an announcement is held for the requested track.
-  releaseHeld(e) {
+  async releaseHeld(e) {
     const h = this.st.heldAnnouncement;
     if (!h) return;
+    const onOrder = async () => Boolean(h.onOrder && (await this.librarian?.inLidarr(h.onOrder.name).catch(() => false)));
     const isIt =
       (e.source === 'request' && h.who && sameRequester(e.requestedBy, h.who)) ||
       (h.mode === 'artist' && norm(e.artist) === norm(h.artist)) ||
@@ -278,7 +288,8 @@ export class Engine {
       (h.mode === 'genre' && e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId));
     if (isIt) {
       const viaPlaceholder = h.placeholder && norm(e.artist) === norm(h.placeholder.from);
-      this.announce(viaPlaceholder ? h.placeholder.text : h.text);
+      const ordered = await onOrder();
+      this.announce(viaPlaceholder ? (ordered && h.onOrder.placeholder) || h.placeholder.text : ordered ? h.onOrder.text : h.text);
       this.st.heldAnnouncement = null;
       return;
     }
@@ -286,7 +297,7 @@ export class Engine {
     if (h.waited === 1) this.announce(h.upNext);
     if (h.waited >= 3) {
       // Something went sideways (booth dropped it?) — say it anyway rather than never.
-      this.announce(h.text);
+      this.announce((await onOrder()) ? h.onOrder.text : h.text);
       this.st.heldAnnouncement = null;
     }
   }
@@ -374,7 +385,7 @@ export class Engine {
     if (e.source === 'request' && e.requestedBy) {
       for (const p of st.pending) if (sameRequester(p.requestedBy, e.requestedBy)) p.awaitBooth = false;
     }
-    this.releaseHeld(e);
+    await this.releaseHeld(e);
     if (st.handBackLine && (id === st.handBackLine.afterId || st.seed)) {
       if (!st.seed) this.announce(st.handBackLine.text); // a new request since makes the line moot
       st.handBackLine = null;
