@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { log, recentLog, subscribe } from './log.js';
 import { norm } from './navidrome.js';
 import { checkConnections } from './connections.js';
+import { listModels, parseLlm } from './intent.js';
+import { TUNABLES, coerce } from './settings.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SESSION_DAYS = 30;
@@ -196,6 +198,32 @@ export function createUi(ctx) {
       if (route === '/settings' && req.method === 'PUT') {
         const { changes } = await body(req);
         return json(res, 200, { settings: settings.update(changes) }), true;
+      }
+
+      // Request parsing: the models a server offers, and a trial parse. Both take the URL and model
+      // from the page, so they work on unsaved settings; the URL gets the same checks as saving it.
+      if (route === '/llm/models' && req.method === 'GET') {
+        const u = coerce(TUNABLES.find((t) => t.key === 'llm.url'), url.searchParams.get('url') || cfg.llm.url || '');
+        if (!u) return json(res, 400, { error: 'Enter the model server first' }), true;
+        try {
+          return json(res, 200, { url: u, models: await listModels(u) }), true;
+        } catch (e) {
+          return json(res, 502, { error: `Couldn’t list models: ${e.message}` }), true;
+        }
+      }
+      if (route === '/llm/test' && req.method === 'POST') {
+        const b = await body(req);
+        const u = coerce(TUNABLES.find((t) => t.key === 'llm.url'), b.url ?? cfg.llm.url ?? '');
+        const model = String(b.model ?? cfg.llm.model ?? '').trim();
+        if (!u || !model) return json(res, 400, { error: 'Choose a model server and a model first' }), true;
+        const text = String(b.text || '').trim().slice(0, 200) || 'could you play that Sarah Harmer song about coffee';
+        const t0 = Date.now();
+        try {
+          const intent = await parseLlm(text, { url: u, model, timeoutS: cfg.llm.timeoutS }, null, { rethrow: true });
+          return json(res, 200, { text, intent, ms: Date.now() - t0 }), true;
+        } catch (e) {
+          return json(res, 502, { error: `${model}: ${e.message}`, ms: Date.now() - t0 }), true;
+        }
       }
 
       if (route === '/candidates' && req.method === 'GET') {

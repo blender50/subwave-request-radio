@@ -58,3 +58,35 @@ test('with no LLM endpoint configured, the rules alone decide', async () => {
     globalThis.fetch = saved;
   }
 });
+
+test('LLM fallback: asks with thinking off; a server that rejects that is asked again without it, and remembered', async () => {
+  const { parseIntent, listModels } = await import('../src/intent.js');
+  const saved = globalThis.fetch;
+  const bodies = [];
+  const reply = (o, status = 200) => ({ ok: status < 300, status, text: async () => JSON.stringify(o) });
+  globalThis.fetch = async (url, opts) => {
+    if (url.endsWith('/models')) return reply({ data: [{ id: 'qwen3.5:9b' }, { id: 'nomic-embed-text:latest' }] });
+    const b = JSON.parse(opts.body);
+    bodies.push(b);
+    if (url.startsWith('http://strict') && 'reasoning_effort' in b) return reply({ error: { message: 'Unsupported parameter: reasoning_effort' } }, 400);
+    return reply({ choices: [{ message: { content: '{"kind":"artist","artist":"Sarah Harmer","title":null,"adjust":null}' } }] });
+  };
+  try {
+    const odd = 'whatever that coffee lady sings, put her on';
+    const r = await parseIntent(odd, { url: 'http://north:11434/v1', model: 'qwen3.5:9b', timeoutS: 5 });
+    assert.deepEqual([r.kind, r.artist, r.via], ['artist', 'Sarah Harmer', 'llm']);
+    assert.equal(bodies[0].reasoning_effort, 'none', 'thinking off');
+    bodies.length = 0;
+    await parseIntent(odd, { url: 'http://strict/v1', model: 'm', timeoutS: 5 });
+    assert.deepEqual(bodies.map((b) => 'reasoning_effort' in b), [true, false], 'rejected, then asked without it');
+    bodies.length = 0;
+    await parseIntent(odd, { url: 'http://strict/v1', model: 'm', timeoutS: 5 });
+    assert.deepEqual(bodies.map((b) => 'reasoning_effort' in b), [false], 'remembered for that server');
+    bodies.length = 0;
+    assert.equal((await parseIntent(odd, { url: 'http://north:11434/v1', model: '', timeoutS: 5 })).via, 'rules', 'no model chosen: rules only');
+    assert.equal(bodies.length, 0);
+    assert.deepEqual(await listModels('http://north:11434/v1/'), ['nomic-embed-text:latest', 'qwen3.5:9b']);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});

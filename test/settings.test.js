@@ -17,6 +17,7 @@ const cfg = () => ({
   timing: { queueAhead: 2, promoteRequests: true, clearOnShowEnd: true, requestMatchTimeoutS: 120, jitLeadS: 150 },
   librarian: { mode: 'suggest', albumPick: 'popular', peersPerRequest: 1, maxPerDay: 3, addFrom: 'everyone' },
   report: { to: 'a@b.c', time: '07:30', hours: 24, skipEmpty: true },
+  llm: { url: '', model: '', timeoutS: 60 },
 });
 
 test('every tunable points at a real config value', () => {
@@ -55,4 +56,15 @@ test('an invalid change leaves everything untouched', () => {
   const s = new Settings(c, mkdtempSync(join(tmpdir(), 'set-')));
   assert.throws(() => s.update({ 'shaping.similarMinGenre': 0.2, 'timing.queueAhead': 9 }));
   assert.equal(c.shaping.similarMinGenre, 0.3);
+});
+
+test('request-parsing server: a plain http(s) URL, no credentials; model names have no spaces', () => {
+  const t = (k) => TUNABLES.find((x) => x.key === k);
+  assert.equal(coerce(t('llm.url'), ' http://north:11434/v1/ '), 'http://north:11434/v1');
+  assert.equal(coerce(t('llm.url'), ''), '', 'empty turns it off');
+  assert.throws(() => coerce(t('llm.url'), 'north:11434'), /http/);
+  assert.throws(() => coerce(t('llm.url'), 'ftp://north/v1'), /http/);
+  assert.throws(() => coerce(t('llm.url'), 'http://me:secret@north/v1'), /user name or password/);
+  assert.equal(coerce(t('llm.model'), ' qwen3.5:9b '), 'qwen3.5:9b');
+  assert.throws(() => coerce(t('llm.model'), 'qwen 3'), /model name/);
 });

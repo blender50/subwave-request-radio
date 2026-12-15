@@ -96,6 +96,7 @@ export async function checkConnections({ cfg, subwave, navidrome, lidarr }) {
       address: host(cfg.llm.url),
       configured: Boolean(cfg.llm.url),
       check: async () => {
+        if (!cfg.llm.model) throw new Error('no model chosen: pick one in Settings → Request parsing');
         const j = await fetchJson(`${cfg.llm.url}/models`, { timeoutS: 8 });
         const ids = (j?.data || []).map((m) => m.id);
         if (ids.length && !ids.includes(cfg.llm.model)) throw new Error(`reachable, but ${cfg.llm.model} isn’t one of its ${ids.length} models`);

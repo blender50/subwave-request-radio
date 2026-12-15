@@ -161,6 +161,13 @@
   .set-row .ctl { display: flex; flex-direction: column; gap: 6px; }
   .set-row .ctl input, .set-row .ctl select { width: 100%; }
   .set-row .def { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .set-row .ctl .inline { display: flex; gap: 6px; }
+  .set-row .ctl .inline select, .set-row .ctl .inline input { flex: 1; min-width: 0; }
+  .set-row .ctl .inline .btn { padding: 6px 10px; white-space: nowrap; }
+  .llm-test { padding: 14px 0 4px; display: grid; gap: 8px; }
+  .llm-test .inline { display: flex; gap: 6px; }
+  .llm-test .inline input { flex: 1; min-width: 0; }
+  .llm-test pre { margin: 0; white-space: pre-wrap; font-size: 13px; }
   .set-row.dirty label::after { content: "  ·  unsaved"; color: var(--red); font-weight: 600; }
   .toggle { display: inline-flex; border: var(--border); width: fit-content; }
   .toggle button { border: 0; background: none; padding: 8px 16px; cursor: pointer; font-weight: 700; letter-spacing: .12em; font-size: 12px; text-transform: uppercase; }
@@ -696,10 +703,24 @@ $('#conn-out').addEventListener('click', async (ev) => {
 // ---------- settings ----------
 let settingsCache = null;
 const pending = {};
+// Request parsing: model lists by server URL, fetched on demand.
+const modelLists = {};
+const settingValue = (k) => (Object.hasOwn(pending, k) ? pending[k] : settingsCache.find((t) => t.key === k)?.value);
+async function loadModels(quiet) {
+  const url = String(settingValue('llm.url') || '').trim().replace(/\/+$/, '');
+  if (!url) { if (!quiet) toast('Enter the model server first.'); return; }
+  try {
+    const r = await api('/llm/models?url=' + encodeURIComponent(url));
+    modelLists[url] = r.models;
+    renderSettings();
+    if (!quiet) toast(`${r.models.length} model${r.models.length === 1 ? '' : 's'} on that server.`, true);
+  } catch (err) { if (!quiet) toast(err.message); }
+}
 async function loadSettings() {
   const { settings } = await api('/settings');
   settingsCache = settings;
   renderSettings();
+  if (settingValue('llm.url')) loadModels(true);
 }
 function fmt(v) { return Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'On' : 'Off') : String(v); }
 function renderSettings() {
@@ -715,11 +736,23 @@ function renderSettings() {
         else if (t.type === 'enum') ctl = `<select id="${id}" data-k="${t.key}">${t.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
         else if (t.type === 'int' || t.type === 'number') ctl = `<input id="${id}" type="number" data-k="${t.key}" value="${esc(v)}" ${t.min != null ? `min="${t.min}"` : ''} ${t.max != null ? `max="${t.max}"` : ''} step="${t.step || 1}">`;
         else if (t.type === 'time') ctl = `<input id="${id}" type="time" data-k="${t.key}" value="${esc(v)}">`;
+        else if (t.type === 'url') ctl = `<input id="${id}" type="url" data-k="${t.key}" value="${esc(v)}" placeholder="http://host:11434/v1" spellcheck="false">`;
+        else if (t.type === 'model') {
+          const list = modelLists[String(settingValue(t.modelsFrom) || '').trim().replace(/\/+$/, '')];
+          const field = list
+            ? `<select id="${id}" data-k="${t.key}"><option value="" ${!v ? 'selected' : ''}>— choose a model —</option>${(v && !list.includes(v) ? [v] : []).concat(list).map((o) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}${list.includes(o) ? '' : ' (not on this server)'}</option>`).join('')}</select>`
+            : `<input id="${id}" type="text" data-k="${t.key}" value="${esc(v)}" placeholder="Load the list, or type a name" spellcheck="false">`;
+          ctl = `<div class="inline">${field}<button type="button" class="btn" data-load-models title="List the models on the server above">↻ List</button></div>`;
+        }
         else ctl = `<input id="${id}" type="text" data-k="${t.key}" value="${esc(fmt(v))}">`;
         return `<div class="set-row ${Object.hasOwn(pending, t.key) ? 'dirty' : ''}">
           <div><label for="${id}">${esc(t.label)}</label>${t.help ? `<div class="help">${esc(t.help)}</div>` : ''}</div>
           <div class="ctl">${ctl}<div class="def"><span>Default: ${esc(fmt(t.default))}</span>${t.overridden ? `<button class="link" data-reset="${t.key}">Use default</button>` : ''}</div></div></div>`;
       }).join('')}
+      ${g === 'Request parsing' ? `<div class="llm-test"><label for="llm-test-text">Try it</label>
+        <div class="help">Sends a request the rules can’t read to the server and model above (saved or not) and shows how it was understood.</div>
+        <div class="inline"><input id="llm-test-text" type="text" placeholder="could you play that Sarah Harmer song about coffee"><button type="button" class="btn" data-llm-test>Test</button></div>
+        <div id="llm-test-out" class="help"></div></div>` : ''}
     </div></div>`).join('');
   const dirty = Object.keys(pending).length;
   $('#save').disabled = !dirty;
@@ -739,6 +772,19 @@ $('#settings').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.k) { pending[b.dataset.k] = b.dataset.v === 'true'; renderSettings(); }
+  if (Object.hasOwn(b.dataset, 'loadModels')) loadModels(false);
+  if (Object.hasOwn(b.dataset, 'llmTest')) {
+    const out = $('#llm-test-out');
+    out.textContent = 'Asking the model…';
+    b.disabled = true;
+    try {
+      const r = await api('/llm/test', { method: 'POST', body: { url: settingValue('llm.url'), model: settingValue('llm.model'), text: $('#llm-test-text').value } });
+      const i = r.intent;
+      const what = i.kind === 'unknown' ? 'not a request it could read (the booth handles these)' : i.kind === 'song' ? `song: “${i.title}”${i.artist ? ` by ${i.artist}` : ''}` : i.kind === 'artist' ? `artist: ${i.artist}` : i.kind === 'country' ? `country: ${i.countryName}${i.style ? ` ${i.style}` : ''}` : `steer: ${i.adjust}`;
+      out.innerHTML = `<b>${esc(what)}</b> · ${(r.ms / 1000).toFixed(1)} s<pre>${esc(JSON.stringify(i))}</pre>`;
+    } catch (err) { out.textContent = err.message; }
+    b.disabled = false;
+  }
   if (b.dataset.reset) {
     try { const { settings } = await api('/settings', { method: 'PUT', body: { changes: { [b.dataset.reset]: null } } }); settingsCache = settings; delete pending[b.dataset.reset]; renderSettings(); toast('Back to the default.', true); }
     catch (err) { toast(err.message); }

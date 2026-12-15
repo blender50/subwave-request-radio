@@ -4,6 +4,15 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
+### Added
+- **Settings → Request parsing.** The model server, the model and its timeout for requests the plain rules can't read are now set on the Settings page, like SUB/WAVE's own LLM setup. **↻ List** fills the model drop-down from the server (`GET /models`, works for Ollama, LM Studio and llama.cpp); **Test** sends a sample request, saved or not, and shows how it was understood and how long it took. The server URL refuses embedded credentials. `INTENT_LLM_URL` and `INTENT_MODEL` still work as the starting values.
+
+### Changed
+- **Thinking is off for request parsing.** Calls send `reasoning_effort: "none"`, the only switch Ollama's `/v1` honours for thinking models like qwen3.5 and gemma4; a server that rejects the field is asked again without it, and remembered.
+- **No default model.** `INTENT_MODEL` was `gemma4:latest` when left empty, which could load a third model on Ollama and push out the DJ's. Now an empty model means rules only until one is chosen, and Connections says so.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

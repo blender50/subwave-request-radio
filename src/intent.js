@@ -122,21 +122,40 @@ Schema: {"kind":"artist"|"song"|"steer"|"country"|"unknown","artist":string|null
 - "unknown": a mood/genre request or anything else.
 Context: the station is currently playing CONTEXT.`;
 
-export async function parseLlm(raw, llmCfg, context) {
+// Servers that refused `reasoning_effort` (an OpenAI model without reasoning, say): asked without it.
+const noEffort = new Set();
+
+// One chat call. `reasoning_effort: "none"` is the only switch that stops a thinking model (qwen3.5,
+// gemma4) thinking on Ollama's OpenAI-compatible /v1 endpoint; a server that rejects the field is
+// asked again without it, and remembered.
+async function chat(llmCfg, messages) {
+  const body = { model: llmCfg.model, temperature: 0, response_format: { type: 'json_object' }, messages };
+  const url = `${llmCfg.url}/chat/completions`;
+  if (!noEffort.has(llmCfg.url)) {
+    try {
+      return await fetchJson(url, { method: 'POST', timeoutS: llmCfg.timeoutS, body: { ...body, reasoning_effort: 'none' } });
+    } catch (e) {
+      if (e.status !== 400 && e.status !== 422) throw e;
+      noEffort.add(llmCfg.url);
+    }
+  }
+  return fetchJson(url, { method: 'POST', timeoutS: llmCfg.timeoutS, body });
+}
+
+// The models an OpenAI-compatible server offers (GET /models), sorted. Throws if it can't be reached.
+export async function listModels(url) {
+  const j = await fetchJson(`${String(url).replace(/\/$/, '')}/models`, { timeoutS: 8 });
+  return (j?.data || []).map((m) => m.id).filter(Boolean).sort((a, b) => a.localeCompare(b));
+}
+
+// `rethrow`: the settings page's Test button wants the failure, not a quiet "unknown".
+export async function parseLlm(raw, llmCfg, context, { rethrow = false } = {}) {
   try {
-    const j = await fetchJson(`${llmCfg.url}/chat/completions`, {
-      method: 'POST',
-      timeoutS: llmCfg.timeoutS,
-      body: {
-        model: llmCfg.model,
-        temperature: 0,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: SYSTEM.replace('CONTEXT', context || 'nothing in particular') },
-          { role: 'user', content: raw },
-        ],
-      },
-    });
+    if (!llmCfg?.model) throw new Error('no model chosen');
+    const j = await chat(llmCfg, [
+      { role: 'system', content: SYSTEM.replace('CONTEXT', context || 'nothing in particular') },
+      { role: 'user', content: raw },
+    ]);
     const text = j.choices?.[0]?.message?.content || '';
     const o = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     if (!['artist', 'song', 'steer', 'country', 'unknown'].includes(o.kind)) return { kind: 'unknown' };
@@ -154,6 +173,7 @@ export async function parseLlm(raw, llmCfg, context) {
     if (out.kind === 'steer' && !out.adjust) return { kind: 'unknown' };
     return out;
   } catch (e) {
+    if (rethrow) throw e;
     log.warn('intent LLM failed', { err: e.message });
     return { kind: 'unknown' };
   }
@@ -162,7 +182,7 @@ export async function parseLlm(raw, llmCfg, context) {
 export async function parseIntent(raw, llmCfg, context) {
   const r = parseRules(raw);
   if (r.kind !== 'unknown') return { ...r, via: 'rules' };
-  if (!llmCfg?.url) return { kind: 'unknown', via: 'rules' }; // no model configured
+  if (!llmCfg?.url || !llmCfg?.model) return { kind: 'unknown', via: 'rules' }; // no model configured
   const l = await parseLlm(raw, llmCfg, context);
   return { ...l, via: 'llm' };
 }

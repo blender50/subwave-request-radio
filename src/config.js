@@ -77,7 +77,7 @@ export function loadConfig() {
     // rules can't parse. Empty = rules only.
     llm: {
       url: str('INTENT_LLM_URL', '').replace(/\/$/, ''),
-      model: str('INTENT_MODEL', 'gemma4:latest'),
+      model: str('INTENT_MODEL', ''), // empty: rules only until a model is chosen
       timeoutS: num('INTENT_TIMEOUT_S', 60),
     },
 

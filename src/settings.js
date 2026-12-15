@@ -5,7 +5,8 @@ import { SEASON_PATTERN } from './seasonal.js';
 
 // Settings that can be changed from the web UI while running. Each one is a path into the live
 // config object, so a change takes effect at once. Saved overrides live in data/settings.json and
-// win over .env on start-up. Secrets (passwords, keys, tokens, URLs) are deliberately not here.
+// win over .env on start-up. Secrets (passwords, keys, tokens) are deliberately not here; the one URL
+// (the request-parsing model server) refuses embedded credentials.
 export const TUNABLES = [
   // The show
   { key: 'show', group: 'Show', label: 'Show name to run inside', type: 'text', help: 'Must match the SUB/WAVE show name exactly (case ignored).' },
@@ -25,6 +26,11 @@ export const TUNABLES = [
   // Christmas
   { key: 'shaping.christmasOffSeason', group: 'Christmas', label: 'Keep Christmas songs out of other runs outside the season', type: 'bool', help: 'Asking for Christmas music (or a Christmas song) still plays it any time.' },
   { key: 'shaping.christmasSeason', group: 'Christmas', label: 'Christmas season', type: 'text', pattern: SEASON_PATTERN, patternHelp: 'must be MM-DD..MM-DD, e.g. 11-15..12-31', help: 'Month-day to month-day. Can wrap the new year, e.g. 12-01..01-06.' },
+
+  // Request parsing
+  { key: 'llm.url', group: 'Request parsing', label: 'Model server', type: 'url', optional: true, help: 'An OpenAI-compatible endpoint, including /v1. Ollama: http://<host>:11434/v1. Empty: the plain rules only.' },
+  { key: 'llm.model', group: 'Request parsing', label: 'Model', type: 'model', optional: true, modelsFrom: 'llm.url', help: 'The model your DJ already uses keeps Ollama from swapping models.' },
+  { key: 'llm.timeoutS', group: 'Request parsing', label: 'Seconds to wait for the model', type: 'int', min: 5, max: 120, help: 'Then the request is treated as unreadable.' },
 
   // Queue behaviour
   { key: 'timing.queueAhead', group: 'Queue', label: 'Tracks kept queued ahead', type: 'int', min: 1, max: 3, help: '2 matches SUB/WAVE’s pair-drain.' },
@@ -138,6 +144,25 @@ export function coerce(t, v) {
     case 'time':
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) bad('must be HH:MM, e.g. 07:30');
       return String(v);
+    case 'url': {
+      const s = String(v).trim().replace(/\/+$/, '');
+      if (!s) return t.optional ? '' : bad('can’t be empty');
+      let u;
+      try {
+        u = new URL(s);
+      } catch {
+        return bad('must be a URL, e.g. http://192.168.1.10:11434/v1');
+      }
+      if (!/^https?:$/.test(u.protocol)) bad('must start with http:// or https://');
+      if (u.username || u.password) bad('can’t contain a user name or password');
+      return s;
+    }
+    case 'model': {
+      const s = String(v).trim();
+      if (!s && !t.optional) bad('can’t be empty');
+      if (s.length > 200 || /\s/.test(s)) bad('must be a model name, e.g. qwen3.5:9b');
+      return s;
+    }
     case 'text': {
       const s = String(v).trim();
       if (!s && !t.optional) bad('can’t be empty');
