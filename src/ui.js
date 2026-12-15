@@ -104,6 +104,8 @@ export function createUi(ctx) {
       used: adds.length,
       max,
       nextFree: adds.length >= max && adds[0] ? adds[0].at + 24 * 3600e3 : null,
+      // Added from the Suggestions list in the last 24 hours: shown, never counted.
+      byHand: (librarian.state.adds || []).filter((a) => a.manual && a.at > Date.now() - 24 * 3600e3).length,
       adds: adds.map((a) => ({ at: a.at, artist: a.artist, album: a.album || null, for: a.for || null, requested: Boolean(a.requested), freesAt: a.at + 24 * 3600e3 })),
       recent: Object.values(librarian.state.attempted || {})
         .sort((a, b) => b.at - a.at)

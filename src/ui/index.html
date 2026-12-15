@@ -917,7 +917,7 @@ $('#gaps-form').addEventListener('submit', async (e) => {
 async function loadQuota() {
   try {
     const q = await api('/lidarr');
-    $('#quota-out').innerHTML = `<p>${q.used} of ${q.max} used in the last 24 hours${q.nextFree ? `; the next slot frees at <b>${hhmm(q.nextFree)}</b>` : `; ${q.max - q.used} available now`}. Mode: <b>${esc(q.mode)}</b>.${q.used ? ' <button class="btn" id="quota-reset" style="padding:2px 10px;margin-left:6px">Reset the count</button>' : ''}</p>` +
+    $('#quota-out').innerHTML = `<p>${q.used} of ${q.max} used in the last 24 hours${q.nextFree ? `; the next slot frees at <b>${hhmm(q.nextFree)}</b>` : `; ${q.max - q.used} available now`}.${q.byHand ? ` <span class="muted">${q.byHand} added by hand, not counted.</span>` : ''} Mode: <b>${esc(q.mode)}</b>.${q.used ? ' <button class="btn" id="quota-reset" style="padding:2px 10px;margin-left:6px">Reset the count</button>' : ''}</p>` +
       (q.adds.length ? `<table><thead><tr><th>Added</th><th>Artist</th><th>Album</th><th>Why</th><th>Slot frees</th></tr></thead><tbody>${q.adds.map((a) => `<tr><td class="mono">${hhmm(a.at)}</td><td>${esc(a.artist)}</td><td>${esc(a.album || '—')}</td><td>${a.requested ? 'requested' : `related to ${esc(a.for || '?')}`}</td><td class="mono">${hhmm(a.freesAt)}</td></tr>`).join('')}</tbody></table>` : '');
     const label = { added: 'Added', 'added-no-album': 'Added, album pending', 'not-found': 'No exact match', error: 'Error', pending: 'In progress' };
     $('#attempts-out').innerHTML = q.recent.length

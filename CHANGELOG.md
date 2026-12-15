@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+- **Tools → Lidarr limit** says how many artists were added by hand (from the Suggestions list) in the last 24 hours, which the limit doesn't count.
+
 ## [0.10.4] - 2026-12-15
 
 ### Added
