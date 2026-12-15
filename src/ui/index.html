@@ -871,7 +871,7 @@ $('#gaps-form').addEventListener('submit', async (e) => {
 async function loadQuota() {
   try {
     const q = await api('/lidarr');
-    $('#quota-out').innerHTML = `<p>${q.used} of ${q.max} used in the last 24 hours${q.nextFree ? `; the next slot frees at <b>${hhmm(q.nextFree)}</b>` : `; ${q.max - q.used} available now`}. Mode: <b>${esc(q.mode)}</b>.</p>` +
+    $('#quota-out').innerHTML = `<p>${q.used} of ${q.max} used in the last 24 hours${q.nextFree ? `; the next slot frees at <b>${hhmm(q.nextFree)}</b>` : `; ${q.max - q.used} available now`}. Mode: <b>${esc(q.mode)}</b>.${q.used ? ' <button class="btn" id="quota-reset" style="padding:2px 10px;margin-left:6px">Reset the count</button>' : ''}</p>` +
       (q.adds.length ? `<table><thead><tr><th>Added</th><th>Artist</th><th>Album</th><th>Why</th><th>Slot frees</th></tr></thead><tbody>${q.adds.map((a) => `<tr><td class="mono">${hhmm(a.at)}</td><td>${esc(a.artist)}</td><td>${esc(a.album || '—')}</td><td>${a.requested ? 'requested' : `related to ${esc(a.for || '?')}`}</td><td class="mono">${hhmm(a.freesAt)}</td></tr>`).join('')}</tbody></table>` : '');
     const label = { added: 'Added', 'added-no-album': 'Added, album pending', 'not-found': 'No exact match', error: 'Error', pending: 'In progress' };
     $('#attempts-out').innerHTML = q.recent.length
@@ -880,33 +880,46 @@ async function loadQuota() {
   } catch (err) { $('#quota-out').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 
+$('#quota-out').addEventListener('click', async (e) => {
+  if (e.target.id !== 'quota-reset') return;
+  if (!confirm('Reset the 24-hour count? Every slot is free again at once. The adds stay in Recent Lidarr activity.')) return;
+  try { const r = await api('/lidarr/reset', { method: 'POST' }); toast(`Count reset: ${r.cleared} slot${r.cleared === 1 ? '' : 's'} freed.`, true); loadQuota(); refresh(); }
+  catch (err) { toast(err.message); }
+});
+
 // ---------- Lidarr suggestions ----------
 async function loadSuggestions() {
   const out = $('#sugg-out');
   try {
     const r = await api('/suggestions');
+    const when = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    const dismissed = r.dismissed?.length
+      ? `<h3 class="caps" style="margin:28px 0 0">Dismissed (${r.dismissed.length})</h3>
+         <p class="muted">Never suggested or added automatically, even when a listener asks for one. Asking for one yourself with Start run lifts it.</p>
+         <table><thead><tr><th>Artist</th><th>Dismissed</th><th></th></tr></thead><tbody>${r.dismissed.map((d) => `<tr><td>${esc(d.name)}</td><td class="mono">${when(d.at)}</td><td><button class="link" data-sugg-restore="${esc(d.name)}">Restore</button></td></tr>`).join('')}</tbody></table>`
+      : '';
     if (!r.suggestions.length) {
-      out.innerHTML = '<div class="empty">Nothing to review. Suggestions appear when a request’s missing artist or relatives aren’t added automatically (Settings → Lidarr).</div>';
+      out.innerHTML = '<div class="empty">Nothing to review. Suggestions appear when a request’s missing artist or relatives aren’t added automatically (Settings → Lidarr).</div>' + dismissed;
       return;
     }
-    const when = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    out.innerHTML = `<p class="muted">Add gets one album, the same way as an automatic add, and doesn’t count towards the daily limit. Dismiss keeps an artist off this list for good.</p>
+    out.innerHTML = `<p class="muted">Add gets one album, the same way as an automatic add, and doesn’t count towards the daily limit. Dismiss keeps an artist off this list and out of automatic adds, until you restore it.</p>
       <table><thead><tr><th>Artist</th><th>Times</th><th>Why</th><th>Last</th><th></th></tr></thead><tbody>${r.suggestions.map((s) => `<tr>
         <td><b>${esc(s.name)}</b></td><td class="mono">${s.count}</td>
         <td>${s.requested ? 'requested, not in the library' : `close relative of ${esc((s.reasons || []).map((x) => x.for).join(', '))}`}</td>
         <td class="mono">${when(s.lastAt)}</td>
-        <td style="white-space:nowrap"><button class="btn" data-sugg-add="${esc(s.name)}" ${r.lidarr ? '' : 'disabled title="Lidarr isn’t set up"'}>Add</button> <button class="link" data-sugg-dismiss="${esc(s.name)}">Dismiss</button></td></tr>`).join('')}</tbody></table>`;
+        <td style="white-space:nowrap"><button class="btn" data-sugg-add="${esc(s.name)}" ${r.lidarr ? '' : 'disabled title="Lidarr isn’t set up"'}>Add</button> <button class="link" data-sugg-dismiss="${esc(s.name)}">Dismiss</button></td></tr>`).join('')}</tbody></table>` + dismissed;
   } catch (err) { out.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 $('#sugg-out').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
-  const add = b.dataset.suggAdd, dismiss = b.dataset.suggDismiss;
-  if (!add && !dismiss) return;
+  const add = b.dataset.suggAdd, dismiss = b.dataset.suggDismiss, restore = b.dataset.suggRestore;
+  if (!add && !dismiss && !restore) return;
   b.disabled = true;
   try {
     if (add) { b.textContent = 'Adding…'; const r = await api('/suggestions/add', { method: 'POST', body: { name: add } }); toast(`${add} added to Lidarr${r.album ? `: “${r.album}”` : ''}.`, true); loadQuota(); }
-    else { await api('/suggestions/dismiss', { method: 'POST', body: { name: dismiss } }); toast(`${dismiss} won’t be suggested again.`, true); }
+    else if (restore) { await api('/suggestions/restore', { method: 'POST', body: { name: restore } }); toast(`${restore} restored: suggested again when it next comes up.`, true); }
+    else { await api('/suggestions/dismiss', { method: 'POST', body: { name: dismiss } }); toast(`${dismiss} dismissed. Restore it from the Dismissed list.`, true); }
   } catch (err) { toast(err.message); }
   loadSuggestions();
 });

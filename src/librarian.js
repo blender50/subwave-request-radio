@@ -54,7 +54,7 @@ export class Librarian {
   // Automatic adds in the last 24 hours (adds from the Suggestions list don't count).
   addsToday() {
     const dayAgo = Date.now() - 24 * 3600e3;
-    return this.state.adds.filter((a) => a.at > dayAgo && !a.manual).length;
+    return this.state.adds.filter((a) => a.at > dayAgo && !a.manual && !a.cleared).length;
   }
 
   // Called (not awaited) whenever a request seeds an artist. `wanted` is an artist a listener asked
@@ -80,6 +80,9 @@ export class Librarian {
         appendFileSync(this.gapsFile, JSON.stringify({ t: new Date().toISOString(), seed: artist, missing: missing.map((p) => p.name) }) + '\n');
         log.info('library gaps', { seed: artist, missing: missing.slice(0, 8).map((p) => p.name) });
       }
+      // Dismissed artists are never added or suggested automatically, a listener's request included.
+      // The operator asking for one by name (Start run) is a deliberate choice: it lifts the dismissal.
+      if (wanted && origin === 'operator' && this.state.dismissed?.[norm(wanted)]) this.restore(wanted, 'asked for from the web UI');
       const fresh = missing.filter((p) => !this.state.attempted[norm(p.name)] && !this.state.dismissed?.[norm(p.name)]);
       if (!fresh.length) return;
 
@@ -172,6 +175,29 @@ export class Librarian {
     const e = this.state.suggestions?.[key];
     if (!e) throw Object.assign(new Error(`${name} isn’t on the suggestion list`), { status: 404 });
     return this.addAndRecord(e.name, { for: e.reasons?.[0]?.for || null, requested: e.requested, manual: true });
+  }
+
+  dismissedList() {
+    return Object.values(this.state.dismissed || {}).sort((a, b) => b.at - a.at);
+  }
+
+  restore(name, why = 'restored') {
+    const key = norm(name);
+    if (!this.state.dismissed?.[key]) return false;
+    delete this.state.dismissed[key];
+    this.save();
+    log.info('lidarr suggestion restored', { artist: name, why });
+    return true;
+  }
+
+  // Zero the 24-hour count: the adds in the window stay in the history, marked as no longer counting.
+  resetQuota() {
+    const dayAgo = Date.now() - 24 * 3600e3;
+    let n = 0;
+    for (const a of this.state.adds) if (a.at > dayAgo && !a.manual && !a.cleared) ((a.cleared = Date.now()), (n += 1));
+    this.save();
+    log.info('lidarr daily count reset', { cleared: n });
+    return n;
   }
 
   dismiss(name) {

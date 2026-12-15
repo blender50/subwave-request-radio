@@ -4,6 +4,15 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-15
+
+### Added
+- **Dismissed list, with Restore,** under Suggestions on the Tools page.
+- **Reset the count** (Tools → Lidarr limit): frees every slot in the 24-hour limit at once. The adds stay in the history, marked as no longer counting.
+
+### Changed
+- **What Dismiss means.** A dismissed artist is never suggested or added automatically, a listener asking for it by name included. Asking for it yourself with Start run is a deliberate choice: it lifts the dismissal and follows "When a requested artist is missing". Before, a dismissal blocked even that, and couldn't be undone from the web UI.
+
 ## [0.9.0] - 2026-12-15
 
 ### Added

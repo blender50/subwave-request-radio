@@ -66,7 +66,7 @@ export function buildReport(dataDir, { hours = 24, now = Date.now(), tz = proces
   const addLine = (a) => `${time(a.at)}  ${a.name || '?'}: "${a.album}"${a.for && !a.requested ? ` (for ${a.for})` : ''}`;
   // The Lidarr limit is a rolling 24 h window over counted adds (lidarr.json "adds").
   // The daily cap counts automatic adds only; adds from the Suggestions list are listed with the rest.
-  const windowAdds = (lidarr.adds || []).filter((a) => a.at > now - 24 * 3600e3 && !a.manual).sort((a, b) => a.at - b.at);
+  const windowAdds = (lidarr.adds || []).filter((a) => a.at > now - 24 * 3600e3 && !a.manual && !a.cleared).sort((a, b) => a.at - b.at);
   const when = (t) => {
     const d = new Date(t);
     const sameDay = d.toLocaleDateString('en-CA', { timeZone: tz }) === new Date(now).toLocaleDateString('en-CA', { timeZone: tz });

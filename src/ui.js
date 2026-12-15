@@ -97,7 +97,7 @@ export function createUi(ctx) {
   function quota() {
     const max = cfg.librarian.maxPerDay;
     // The cap counts automatic adds only; adds from the Suggestions list are shown apart.
-    const adds = (librarian.state.adds || []).filter((a) => a.at > Date.now() - 24 * 3600e3 && !a.manual).sort((a, b) => a.at - b.at);
+    const adds = (librarian.state.adds || []).filter((a) => a.at > Date.now() - 24 * 3600e3 && !a.manual && !a.cleared).sort((a, b) => a.at - b.at);
     return {
       mode: cfg.librarian.mode,
       used: adds.length,
@@ -239,13 +239,19 @@ export function createUi(ctx) {
       }
 
       if (route === '/lidarr' && req.method === 'GET') return json(res, 200, quota()), true;
-      if (route === '/suggestions' && req.method === 'GET') return json(res, 200, { suggestions: await librarian.suggestions(), lidarr: Boolean(cfg.lidarr.url && cfg.lidarr.key) }), true;
+      if (route === '/suggestions' && req.method === 'GET') return json(res, 200, { suggestions: await librarian.suggestions(), dismissed: librarian.dismissedList(), lidarr: Boolean(cfg.lidarr.url && cfg.lidarr.key) }), true;
       if (route === '/suggestions/add' && req.method === 'POST') {
         const { name } = await body(req);
         const r = await librarian.addSuggested(String(name || ''));
         if (r.result !== 'added' && r.result !== 'added-no-album') return json(res, 502, { error: `Lidarr: ${r.result}${r.err ? ` (${r.err})` : ''}` }), true;
         return json(res, 200, { ok: true, ...r }), true;
       }
+      if (route === '/suggestions/restore' && req.method === 'POST') {
+        const { name } = await body(req);
+        if (!librarian.restore(String(name || ''))) return json(res, 404, { error: `${name} isn’t dismissed` }), true;
+        return json(res, 200, { ok: true }), true;
+      }
+      if (route === '/lidarr/reset' && req.method === 'POST') return json(res, 200, { ok: true, cleared: librarian.resetQuota(), quota: quota() }), true;
       if (route === '/suggestions/dismiss' && req.method === 'POST') {
         const { name } = await body(req);
         if (!String(name || '').trim()) return json(res, 400, { error: 'Which artist?' }), true;

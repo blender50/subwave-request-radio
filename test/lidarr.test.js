@@ -217,3 +217,27 @@ test('a listener request with adds limited to the operator suggests instead', as
   assert.equal(calls.length, 0);
   assert.equal((await l.suggestions())[0].name, 'Feist');
 });
+
+test('dismissed: blocks listener requests and relatives; restore brings it back; your own request lifts it', async () => {
+  const { l, calls } = lib();
+  l.dismiss('Feist');
+  await l.onSeed('Sarah Harmer', { wanted: 'Feist' }); // a listener asks for Feist
+  assert.ok(!calls.some((c) => c[1] === 'Feist'), 'not added for a listener');
+  assert.ok(!(await l.suggestions()).some((s) => s.name === 'Feist'), 'not suggested either');
+  assert.deepEqual(l.dismissedList().map((d) => d.name), ['Feist']);
+  await l.onSeed('Sarah Harmer', { wanted: 'Feist', origin: 'operator' }); // you ask for Feist (Start run)
+  assert.ok(calls.some((c) => c[0] === 'add' && c[1] === 'Feist'), 'added: your request lifts the dismissal');
+  assert.equal(l.dismissedList().length, 0);
+  l.dismiss('Neko Case');
+  assert.equal(l.restore('Neko Case'), true);
+  assert.equal(l.dismissedList().length, 0, 'restored');
+});
+
+test('reset the 24-hour count: every slot free at once, history kept', async () => {
+  const { l } = lib({ maxPerDay: 2 });
+  l.state.adds.push({ at: Date.now() - 3600e3, artist: 'A' }, { at: Date.now() - 60e3, artist: 'B' }, { at: Date.now() - 30 * 3600e3, artist: 'Old' });
+  assert.equal(l.addsToday(), 2);
+  assert.equal(l.resetQuota(), 2, 'the two in the window');
+  assert.equal(l.addsToday(), 0);
+  assert.equal(l.state.adds.length, 3, 'history kept');
+});
