@@ -106,9 +106,11 @@ export class Lidarr {
 // tracks (from Deezer), then Lidarr's rating votes; "newest": latest release date.
 export function chooseAlbum(albums, { pick = 'popular', popularTitles = [] } = {}) {
   const now = Date.now();
-  const studio = albums.filter(
-    (a) => a.albumType === 'Album' && !(a.secondaryTypes || []).length && (!a.releaseDate || Date.parse(a.releaseDate) <= now),
-  );
+  const released = (a) => !a.releaseDate || Date.parse(a.releaseDate) <= now;
+  let studio = albums.filter((a) => a.albumType === 'Album' && !(a.secondaryTypes || []).length && released(a));
+  // Some artists (early blues, say) have no studio album in Lidarr's metadata, only compilations:
+  // then the compilations are the choice, by the same rules.
+  if (!studio.length) studio = albums.filter((a) => a.albumType === 'Album' && (a.secondaryTypes || []).every((t) => /compilation/i.test(t?.name || t)) && released(a));
   if (!studio.length) return null;
   const newest = [...studio].sort((a, b) => Date.parse(b.releaseDate || 0) - Date.parse(a.releaseDate || 0))[0];
   if (pick === 'newest') return newest;

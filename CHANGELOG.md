@@ -4,6 +4,14 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-15
+
+### Added
+- **Popular / Newest on the Suggestions list.** Each suggestion has two checkboxes (your Lidarr album setting ticked by default); Add gets each ticked album, once if both are the same record. The choice is kept for the album retries.
+
+### Fixed
+- **No album for artists that only have compilations.** Adding Muddy Waters or John Lee Hooker monitored nothing: an add takes a studio album, and Lidarr's metadata for early blues artists is mostly compilations, so none was ever chosen, retries included. With no studio album, the best-known compilation is chosen by the same rules (never a live album or a single). Adds still waiting for an album pick this up at their next retry.
+
 ## [0.10.3] - 2026-12-15
 
 ### Fixed

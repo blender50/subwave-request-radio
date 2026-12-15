@@ -50,6 +50,8 @@
   .brand svg { width: 22px; height: 22px; }
   .crumbs { color: var(--muted); padding-left: 18px; border-left: var(--border); }
   .crumbs b { color: var(--ink); }
+  .pick { font-size: 13px; margin-right: 6px; white-space: nowrap; }
+  .pick input { vertical-align: -2px; }
   .takeover { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 10px; font-size: 13px; }
   .takeover select { flex: 1 1 140px; min-width: 0; }
   .takeover .btn { padding: 6px 10px; }
@@ -946,12 +948,13 @@ async function loadSuggestions() {
       out.innerHTML = '<div class="empty">Nothing to review. Suggestions appear when a request’s missing artist or relatives aren’t added automatically (Settings → Lidarr).</div>' + dismissed;
       return;
     }
-    out.innerHTML = `<p class="muted">Add gets one album, the same way as an automatic add, and doesn’t count towards the daily limit. Dismiss keeps an artist off this list and out of automatic adds, until you restore it.</p>
+    out.innerHTML = `<p class="muted">Add gets the album you tick: Popular (the one holding most of the artist’s best-known tracks), Newest, or both. It doesn’t count towards the daily limit. Dismiss keeps an artist off this list and out of automatic adds, until you restore it.</p>
       <table><thead><tr><th>Artist</th><th>Times</th><th>Why</th><th>Last</th><th></th></tr></thead><tbody>${r.suggestions.map((s) => `<tr>
         <td><b>${esc(s.name)}</b></td><td class="mono">${s.count}</td>
         <td>${s.requested ? 'requested, not in the library' : `close relative of ${esc((s.reasons || []).map((x) => x.for).join(', '))}`}</td>
         <td class="mono">${when(s.lastAt)}</td>
-        <td style="white-space:nowrap"><button class="btn" data-sugg-add="${esc(s.name)}" ${r.lidarr ? '' : 'disabled title="Lidarr isn’t set up"'}>Add</button> <button class="link" data-sugg-dismiss="${esc(s.name)}">Dismiss</button></td></tr>`).join('')}</tbody></table>` + dismissed;
+        <td style="white-space:nowrap"><label class="pick"><input type="checkbox" data-pick="popular" ${r.albumPick !== 'newest' ? 'checked' : ''}> Popular</label> <label class="pick"><input type="checkbox" data-pick="newest" ${r.albumPick === 'newest' ? 'checked' : ''}> Newest</label>
+          <button class="btn" data-sugg-add="${esc(s.name)}" ${r.lidarr ? '' : 'disabled title="Lidarr isn’t set up"'}>Add</button> <button class="link" data-sugg-dismiss="${esc(s.name)}">Dismiss</button></td></tr>`).join('')}</tbody></table>` + dismissed;
   } catch (err) { out.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 $('#sugg-out').addEventListener('click', async (e) => {
@@ -961,7 +964,11 @@ $('#sugg-out').addEventListener('click', async (e) => {
   if (!add && !dismiss && !restore) return;
   b.disabled = true;
   try {
-    if (add) { b.textContent = 'Adding…'; const r = await api('/suggestions/add', { method: 'POST', body: { name: add } }); toast(`${add} added to Lidarr${r.album ? `: “${r.album}”` : ''}.`, true); loadQuota(); }
+    if (add) {
+      const picks = [...b.closest('td').querySelectorAll('[data-pick]:checked')].map((c) => c.dataset.pick);
+      if (!picks.length) { toast('Tick Popular, Newest or both.'); b.disabled = false; return; }
+      b.textContent = 'Adding…';
+      const r = await api('/suggestions/add', { method: 'POST', body: { name: add, picks } }); toast(r.result === 'added-no-album' ? `${add} added; no album yet. The sidecar retries every 10 minutes for a day.` : `${add} added to Lidarr: “${r.album}”.`, true); loadQuota(); }
     else if (restore) { await api('/suggestions/restore', { method: 'POST', body: { name: restore } }); toast(`${restore} restored: suggested again when it next comes up.`, true); }
     else { await api('/suggestions/dismiss', { method: 'POST', body: { name: dismiss } }); toast(`${dismiss} dismissed. Restore it from the Dismissed list.`, true); }
   } catch (err) { toast(err.message); }

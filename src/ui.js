@@ -275,10 +275,10 @@ export function createUi(ctx) {
         log.info('takeover ended', { show: t.showName });
         return json(res, 200, await takeoverStatus()), true;
       }
-      if (route === '/suggestions' && req.method === 'GET') return json(res, 200, { suggestions: await librarian.suggestions(), dismissed: librarian.dismissedList(), lidarr: Boolean(cfg.lidarr.url && cfg.lidarr.key) }), true;
+      if (route === '/suggestions' && req.method === 'GET') return json(res, 200, { suggestions: await librarian.suggestions(), dismissed: librarian.dismissedList(), lidarr: Boolean(cfg.lidarr.url && cfg.lidarr.key), albumPick: cfg.librarian.albumPick }), true;
       if (route === '/suggestions/add' && req.method === 'POST') {
-        const { name } = await body(req);
-        const r = await librarian.addSuggested(String(name || ''));
+        const { name, picks } = await body(req);
+        const r = await librarian.addSuggested(String(name || ''), { picks: Array.isArray(picks) ? picks : null });
         if (r.result !== 'added' && r.result !== 'added-no-album') return json(res, 502, { error: `Lidarr: ${r.result}${r.err ? ` (${r.err})` : ''}` }), true;
         return json(res, 200, { ok: true, ...r }), true;
       }

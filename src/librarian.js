@@ -130,11 +130,11 @@ export class Librarian {
 
   // One add, recorded in attempted (never tried twice) and adds (the daily cap counts the automatic
   // ones; `manual` adds, from the Suggestions list, don't count).
-  async addAndRecord(name, { for: forArtist = null, requested = false, manual = false } = {}) {
+  async addAndRecord(name, { for: forArtist = null, requested = false, manual = false, picks = null } = {}) {
     const key = norm(name);
     this.state.attempted[key] = { at: Date.now(), name, for: forArtist, requested, manual, result: 'pending' };
     this.save();
-    const result = await this.addOne(name).catch((e) => ({ result: 'error', err: e.message }));
+    const result = await this.addOne(name, { picks }).catch((e) => ({ result: 'error', err: e.message }));
     this.state.attempted[key] = { ...this.state.attempted[key], ...result };
     // An artist added without an album yet is still an add: it uses this request's slot and the
     // day's quota (the album retry fills it in later without counting again).
@@ -165,6 +165,17 @@ export class Librarian {
     log.info('lidarr suggestions', { for: why.for, suggested: list.map((p) => p.name) });
   }
 
+  // The album for each pick, without repeats (popular and newest are often the same record).
+  async chooseAlbums(name, albums, picks) {
+    const popularTitles = picks.includes('popular') ? await this.sim.topAlbumTitles(name).catch(() => []) : [];
+    const out = [];
+    for (const pick of picks) {
+      const a = chooseAlbum(albums, { pick, popularTitles });
+      if (a && !out.some((x) => x.id === a.id)) out.push(a);
+    }
+    return out;
+  }
+
   // Is this artist in Lidarr already (perhaps still downloading)?
   async inLidarr(name) {
     if (!this.lidarr.configured || !name) return false;
@@ -182,12 +193,14 @@ export class Librarian {
       .sort((a, b) => b.count - a.count || b.lastAt - a.lastAt);
   }
 
-  async addSuggested(name) {
+  async addSuggested(name, { picks = null } = {}) {
     if (!this.lidarr.configured) throw Object.assign(new Error('Lidarr isn’t set up (LIDARR_URL and LIDARR_API_KEY)'), { status: 400 });
     const key = norm(name);
     const e = this.state.suggestions?.[key];
     if (!e) throw Object.assign(new Error(`${name} isn’t on the suggestion list`), { status: 404 });
-    return this.addAndRecord(e.name, { for: e.reasons?.[0]?.for || null, requested: e.requested, manual: true });
+    const ok = (picks || []).filter((x) => x === 'popular' || x === 'newest');
+    if (picks && !ok.length) throw Object.assign(new Error('Tick Popular, Newest or both'), { status: 400 });
+    return this.addAndRecord(e.name, { for: e.reasons?.[0]?.for || null, requested: e.requested, manual: true, picks: ok.length ? ok : null });
   }
 
   dismissedList() {
@@ -232,10 +245,10 @@ export class Librarian {
       a.lastTry = now;
       try {
         const albums = await this.lidarr.api('GET', `/album?artistId=${a.artistId}`);
-        const popularTitles = this.cfg.albumPick === 'popular' ? await this.sim.topAlbumTitles(a.name) : [];
-        const album = chooseAlbum(albums, { pick: this.cfg.albumPick, popularTitles });
-        if (album) {
-          await this.lidarr.monitorAndSearch(album.id, a.artistId);
+        const chosen = await this.chooseAlbums(a.name, albums, a.picks?.length ? a.picks : [this.cfg.albumPick]);
+        if (chosen.length) {
+          for (const al of chosen) await this.lidarr.monitorAndSearch(al.id, a.artistId);
+          const album = { title: chosen.map((x) => x.title).join(' + ') };
           Object.assign(a, { result: 'added', album: album.title });
           // Fill in the album on the add already counted for this artist (don't count it twice).
           const prior = [...this.state.adds].reverse().find((x) => norm(x.artist) === norm(a.name) && !x.album);
@@ -275,9 +288,19 @@ export class Librarian {
     }
   }
 
-  async addOne(name) {
+  // `picks`: which albums to get, 'popular' and/or 'newest' (the Suggestions list's checkboxes).
+  // Without it, LIDARR_ALBUM_PICK decides, as for automatic adds.
+  async addOne(name, { picks = null } = {}) {
     const found = await this.lidarr.lookup(name);
     if (!found) return { result: 'not-found' };
+    if (picks?.length) {
+      const artist = await this.lidarr.addArtist(found);
+      const albums = await this.lidarr.waitForAlbums(artist.id);
+      const chosen = await this.chooseAlbums(name, albums, picks);
+      if (!chosen.length) return { result: 'added-no-album', artistId: artist.id, picks };
+      for (const a of chosen) await this.lidarr.monitorAndSearch(a.id, artist.id);
+      return { result: 'added', artistId: artist.id, album: chosen.map((a) => a.title).join(' + '), picks };
+    }
     if (this.cfg.albumPick === 'newest') {
       // One step: Lidarr monitors and searches its latest album itself. We only read back which one.
       const artist = await this.lidarr.addArtist(found, { latest: true });

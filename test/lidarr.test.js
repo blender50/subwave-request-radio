@@ -250,3 +250,29 @@ test('a requested artist Lidarr already has (still downloading) counts as missin
   assert.deepEqual((await l.suggestions()).map((s) => s.name), ['Patty Griffin', 'Neko Case'], 'the next closest, suggested');
   assert.equal(await l.inLidarr('Robert Johnson'), true);
 });
+
+test('an artist with only compilations (early blues): the compilation is chosen, never live or singles', () => {
+  const blues = [
+    { id: 11, title: 'The Anthology', albumType: 'Album', secondaryTypes: ['Compilation'], releaseDate: '2001-01-01', ratings: { votes: 40 } },
+    { id: 12, title: 'Hoochie Coochie Man: Best Of', albumType: 'Album', secondaryTypes: ['Compilation'], releaseDate: '2010-01-01', ratings: { votes: 5 } },
+    { id: 13, title: 'Live at Newport', albumType: 'Album', secondaryTypes: ['Live'], releaseDate: '1960-01-01', ratings: { votes: 90 } },
+    { id: 14, title: 'Rollin\' Stone', albumType: 'Single', secondaryTypes: [], releaseDate: '1950-01-01' },
+  ];
+  assert.equal(chooseAlbum(blues, { pick: 'popular' }).title, 'The Anthology', 'most votes among compilations');
+  assert.equal(chooseAlbum(blues, { pick: 'newest' }).title, 'Hoochie Coochie Man: Best Of');
+  assert.equal(chooseAlbum(albums, { pick: 'newest' }).title, 'Total Freedom', 'studio albums still win when there are any');
+});
+
+test('Suggestions → Add with Popular and/or Newest: each ticked album is monitored, once each', async () => {
+  const both = lib({ relativesAction: 'suggest' });
+  await both.l.onSeed('Sarah Harmer');
+  const r = await both.l.addSuggested('Kathleen Edwards', { picks: ['popular', 'newest'] });
+  assert.equal(r.result, 'added');
+  assert.deepEqual(both.calls.filter((c) => c[0] === 'search').map((c) => c[1]).sort(), [1, 3], 'Failer (popular) and Total Freedom (newest)');
+  assert.equal(r.album, 'Failer + Total Freedom');
+  const one = lib({ relativesAction: 'suggest' });
+  await one.l.onSeed('Sarah Harmer');
+  await one.l.addSuggested('Kathleen Edwards', { picks: ['newest'] });
+  assert.deepEqual(one.calls.filter((c) => c[0] === 'search').map((c) => c[1]), [3], 'only the newest');
+  await assert.rejects(() => one.l.addSuggested('Patty Griffin', { picks: [] }), /Tick Popular, Newest or both/);
+});
