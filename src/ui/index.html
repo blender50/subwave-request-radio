@@ -618,8 +618,14 @@ $('#seed-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = $('#seed-input').value.trim();
   if (!text) return toast('Type an artist or a song first.');
+  // One run per press: a double click (or Enter, then a click) would start it twice.
+  const b = $('#seed-form button');
+  if (b.dataset.busy) return;
+  b.dataset.busy = '1';
+  b.disabled = true;
   try { await api('/seed', { method: 'POST', body: { text } }); $('#seed-input').value = ''; toast(`Starting a run from “${text}”.`, true); setTimeout(refresh, 800); }
   catch (err) { toast(err.message); }
+  finally { delete b.dataset.busy; b.disabled = false; } // refresh() then sets it from whether the show is on air
 });
 $('#clear-btn').addEventListener('click', async () => {
   if (!confirm('Clear the run? Our queued picks are removed and the station’s picker takes over until the next request.')) return;

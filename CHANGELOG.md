@@ -4,6 +4,12 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-14
+
+### Fixed
+- **A superseded request's booth track jumped the newer run.** Seconds after a listener asked for an artist the library lacks, a run was started from the web UI; the older request stopped waiting, as it should, but when the booth's stand-in arrived it was moved to play next, ahead of the new run. Runs started from the web UI have no booth track, but the operator's name matched the listener's, so the stand-in was taken for the web-UI run's own. Now a web-UI run never claims a booth track, and a superseded request's booth track plays where the booth put it.
+- **Start run could start a run twice** (a double click, or Enter then a click). The button is disabled until the first press is answered.
+
 ## [0.8.3] - 2026-12-14
 
 ### Added

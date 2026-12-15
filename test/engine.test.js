@@ -690,3 +690,30 @@ test('boothRowFor: a row that answers the request wins over one that answers the
   assert.equal(engine.boothRowFor(feist, rows)?.title, 'My Moon My Man');
   assert.equal(engine.boothRowFor(coffee, rows.slice(0, 1)), null, 'only the Feist row: not the coffee request\'s');
 });
+
+test('a superseded request\'s booth track is not moved ahead of the newer run, and a web-UI run never claims a booth track', async () => {
+  const { engine, store } = setup({ queueAhead: 2 });
+  const moves = [];
+  engine.sw.moveQueued = async (qid, to) => (moves.push([qid, to]), { ok: true, queueRev: 'r2', upcoming: [] });
+  // Tonight's queue: the Feist run's two picks, then the booth's stand-in for the superseded Shawn
+  // Colvin request. The operator ("Stereo Steve") shares the listener's name.
+  store.state.seed = { mode: 'artist', artist: 'Feist', at: 2, sid: 's2' };
+  store.state.queuedByUs = [
+    { id: 'f1', title: 'Mushaboom', artist: 'Feist', at: Date.now(), seedSid: 's2' },
+    { id: 'f2', title: 'Inside and Out', artist: 'Feist', at: Date.now(), seedSid: 's2' },
+  ];
+  store.state.pending = [
+    { requestedBy: 'Stereo Steve', text: 'play Shawn Colvin', intent: { kind: 'name', name: 'Shawn Colvin' }, wanted: 'Shawn Colvin', at: 1, state: 'superseded', awaitBooth: false, viaBooth: true },
+    { requestedBy: 'Stereo Steve', text: 'play Feist', intent: { kind: 'name', name: 'Feist' }, at: 2, state: 'hit', awaitBooth: false, viaBooth: false, studio: true, answer: { mode: 'artist', artist: 'Feist' } },
+  ];
+  const state = {
+    queueRev: 'r1',
+    upcoming: [
+      { qid: 'q1', subsonic_id: 'f1', title: 'Mushaboom', artist: 'Feist', requestedBy: 'studio', source: 'operator' },
+      { qid: 'q2', subsonic_id: 'f2', title: 'Inside and Out', artist: 'Feist', requestedBy: 'studio', source: 'operator' },
+      { qid: 'q3', subsonic_id: 'sp1', title: 'Mellon Collie and the Infinite Sadness', artist: 'The Smashing Pumpkins', requestedBy: 'Stereo Steve', source: 'request' },
+    ],
+  };
+  await engine.promoteRequests(state);
+  assert.deepEqual(moves, [], 'the stand-in stays behind the Feist run');
+});

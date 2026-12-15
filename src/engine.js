@@ -124,7 +124,9 @@ export class Engine {
     // A pending entry lets us recognise (and not reseed from) whatever the booth queues for this request.
     // awaitBooth: the booth's own track for this request must reach the queue before we queue anything,
     // so the listener hears what they asked for before any of our picks.
-    const pending = { requestedBy: who, text, intent, at: Date.now(), state: 'open', awaitBooth: !e.simulated };
+    // viaBooth: a request SUB/WAVE's booth answers with a track of its own. Runs started from the web
+    // UI and test requests don't go through the booth, so no booth track is ever theirs.
+    const pending = { requestedBy: who, text, intent, at: Date.now(), state: 'open', awaitBooth: !e.simulated, viaBooth: !e.simulated };
     // Test requests (/simulate-request) never touch Lidarr; real ones and runs started from the UI do,
     // with or without a requester name.
     pending.test = Boolean(e.simulated && e.origin !== 'ui');
@@ -520,6 +522,9 @@ export class Engine {
     let changed = false;
     for (const p of st.pending) {
       if (p.promoted || p.state === 'steer' || p.awaitBooth) continue;
+      // No booth track is a web-UI run's (the operator may share a listener's name), and a request a
+      // newer run superseded keeps its booth track where the booth put it, behind the new run.
+      if (p.viaBooth === false || p.state === 'superseded') continue;
       const row = this.boothRowFor(p, upcoming);
       const at = row ? upcoming.indexOf(row) : -1;
       if (at < 0) continue;
@@ -613,7 +618,7 @@ export class Engine {
   // other requests ("Coffee Stain" is the coffee request's, "My Moon My Man" the Feist one's).
   boothRowFor(p, items) {
     const mine = items.filter((u) => u && sameRequester(u.requestedBy, p.requestedBy) && !this.st.queuedByUs.some((q) => sameTrack(q, u)));
-    const others = this.st.pending.filter((o) => o !== p && sameRequester(o.requestedBy, p.requestedBy));
+    const others = this.st.pending.filter((o) => o !== p && o.viaBooth !== false && sameRequester(o.requestedBy, p.requestedBy));
     if (!others.length) return mine[0] || null; // the usual case: one request, one booth track
     return mine.find((u) => answers(p, u)) || mine.find((u) => !others.some((o) => answers(o, u))) || null;
   }
