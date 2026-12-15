@@ -176,3 +176,16 @@ test('"Canadian Christmas": Canadian artists, Christmas songs only', async () =>
   await airNext();
   assert.deepEqual(queued.map((t) => t.id).sort(), ['brx1', 'brx2']);
 });
+
+test('Christmas only when asked: kept out of other runs even in the season; a Christmas run still plays it', () => {
+  const santa = { id: 's1', title: 'Must Be Santa', artist: 'Bob Dylan', album: 'Christmas in the Heart' };
+  const mk = (shaping) => {
+    const p = new Picker({ subwave: {}, navidrome: {}, similar: {}, shaping: { christmasOffSeason: true, christmasSeason: '11-15..12-31', ...shaping } });
+    p.now = () => new Date(2026, 11, 15); // December 15: in season
+    return p;
+  };
+  const costello = { seed: { mode: 'artist', artist: 'Elvis Costello' } };
+  assert.equal(mk({ christmasOnlyWhenAsked: false }).offSeason(costello, santa), false, 'in season, the default lets it in');
+  assert.equal(mk({ christmasOnlyWhenAsked: true }).offSeason(costello, santa), true, 'only when asked: kept out');
+  assert.equal(mk({ christmasOnlyWhenAsked: true }).offSeason({ seed: { mode: 'genre', genre: 'christmas', christmas: true } }, santa), false, 'a Christmas run plays it');
+});

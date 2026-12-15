@@ -22,7 +22,10 @@ export class Picker {
   // WWARDJD: no Christmas songs outside the season, unless the run is a Christmas request.
   offSeason(st, t) {
     const sh = this.shaping;
-    if (sh.christmasOffSeason === false || st.seed?.christmas) return false;
+    if (st.seed?.christmas) return false; // a Christmas run, or one built on a Christmas song
+    // "Only when asked": never in another run, whatever the date.
+    if (sh.christmasOnlyWhenAsked) return isChristmas(t);
+    if (sh.christmasOffSeason === false) return false;
     if (inSeason(sh.christmasSeason, this.now())) return false;
     return isChristmas(t);
   }

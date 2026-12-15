@@ -4,6 +4,15 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
+### Added
+- **A run can end on its own.** Settings → Show → *End a run after this many minutes without a new request* (`RUN_MAX_MINUTES`). 0, the default, keeps a run until the next request, as before. Steering counts as a request. When it ends, our queued picks play out, the station's picker takes over, and the DJ opens the request line: "That's our Elvis Costello & The Attractions radio stretch. Requests are open…". One request had steered the show for two hours.
+- **Christmas songs only when asked.** Settings → Christmas → *Christmas songs only when someone asks for them* (`CHRISTMAS_ONLY_WHEN_ASKED`): kept out of every other run, even in the season ("Must Be Santa" turned up in an Elvis Costello run on December 15). Asking for Christmas music, or for a Christmas song by name, still plays them.
+
+### Changed
+- **The request-radio skill talks about the music, not the run.** Once a run is on air, its brief tells the DJ not to announce it again ("we glide into…"), recount who asked or count tracks, and to talk about the artist and the records instead; the run can be named in passing. Its cooldown is 30 minutes (was 15), and it no longer passes the track count. Copy the updated skill to SUB/WAVE (README, Install step 3), keeping your `SIDECAR_URL`.
+
 ## [0.10.5] - 2026-12-15
 
 ### Fixed

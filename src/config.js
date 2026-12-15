@@ -116,6 +116,8 @@ export function loadConfig() {
       maxSeedOnly: num('MAX_SEED_ONLY', 1),
       // Keep Christmas tracks out of runs outside the season, unless someone asks for Christmas.
       christmasOffSeason: str('CHRISTMAS_OFF_SEASON', 'true') === 'true',
+      christmasOnlyWhenAsked: str('CHRISTMAS_ONLY_WHEN_ASKED', 'false') === 'true', // even in season
+      runMaxMinutes: num('RUN_MAX_MINUTES', 0), // end a run this long after the last request or steer; 0 = never
       christmasSeason: str('CHRISTMAS_SEASON', '11-15..12-31'), // MM-DD..MM-DD, may wrap the new year
       promptEvery: num('PROMPT_FOR_REQUESTS_EVERY', 6), // tracks without a request before the DJ asks
     },

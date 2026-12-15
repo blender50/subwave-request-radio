@@ -13,6 +13,7 @@ export const TUNABLES = [
   { key: 'announceMode', group: 'Show', label: 'How the DJ reads our lines', type: 'enum', options: ['raw', 'styled'], help: 'Raw is read as written. Styled lets the DJ reword it, which can lose the meaning.' },
   { key: 'operatorName', group: 'Show', label: 'Your name, credited for runs started from this page', type: 'text', optional: true, help: 'Leave empty for no credit. The DJ says it as a studio pick, not a listener request.' },
   { key: 'countryFixes', group: 'Show', label: 'Artist countries to fix by hand', type: 'text', optional: true, maxLength: 2000, help: 'For country requests (“some Canadian music”). Artist=country code, separated by semicolons, e.g. Sarah Harmer=CA; Air=FR. These win over MusicBrainz.' },
+  { key: 'shaping.runMaxMinutes', group: 'Show', label: 'End a run after this many minutes without a new request', type: 'int', min: 0, max: 600, help: '0 keeps a run going until the next request. Steering (more, mix it up…) counts as a new request. Then the station’s own picks take over and requests are open.' },
   { key: 'shaping.promptEvery', group: 'Show', label: 'Ask for requests after this many quiet tracks', type: 'int', min: 0, max: 30, help: '0 turns the reminder off.' },
 
   // Shaping the run
@@ -25,6 +26,7 @@ export const TUNABLES = [
 
   // Christmas
   { key: 'shaping.christmasOffSeason', group: 'Christmas', label: 'Keep Christmas songs out of other runs outside the season', type: 'bool', help: 'Asking for Christmas music (or a Christmas song) still plays it any time.' },
+  { key: 'shaping.christmasOnlyWhenAsked', group: 'Christmas', label: 'Christmas songs only when someone asks for them', type: 'bool', help: 'On: never in other runs, even in the season. Asking for Christmas music, or a Christmas song, still plays it.' },
   { key: 'shaping.christmasSeason', group: 'Christmas', label: 'Christmas season', type: 'text', pattern: SEASON_PATTERN, patternHelp: 'must be MM-DD..MM-DD, e.g. 11-15..12-31', help: 'Month-day to month-day. Can wrap the new year, e.g. 12-01..01-06.' },
 
   // Request parsing

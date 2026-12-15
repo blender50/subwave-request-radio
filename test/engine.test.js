@@ -797,3 +797,32 @@ test('"can\'t find" becomes "on order" if Lidarr got the artist between the requ
   await engine.onWebhook({ event: 'track.play', sourceTrackId: 'ftp1', title: 'FTP 1', artist: 'Foster the People', source: 'request', requestedBy: 'pete' });
   assert.match(said.at(-1), /Empire of the Sun is on order and not in the stacks yet, so here's a little Foster the People while I line up some MGMT/);
 });
+
+test('a run ends after RUN_MAX_MINUTES without a new request or steer (0 = never); steering keeps it going', async () => {
+  const { engine, store } = setup({ queueAhead: 1 });
+  engine.cfg.shaping.runMaxMinutes = 30;
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  assert.ok(store.state.seed);
+  store.state.heldAnnouncement = null; // the run is on air
+  store.state.seed.at = Date.now() - 20 * 60e3;
+  await engine.poll();
+  await engine.chain;
+  assert.ok(store.state.seed, '20 minutes: still on');
+  store.state.seed.at = Date.now() - 40 * 60e3;
+  engine.applyAdjust('more', 'a'); // a steer just now
+  await engine.poll();
+  await engine.chain;
+  assert.ok(store.state.seed, 'steered just now: still on');
+  store.state.seed.touched = Date.now() - 31 * 60e3;
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed, null, 'ended');
+  assert.match((store.state.announcements || []).join(' '), /That's our Foster the People radio stretch\. Requests are open/);
+  engine.cfg.shaping.runMaxMinutes = 0;
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'a', text: 'play Foster the People' });
+  store.state.heldAnnouncement = null;
+  store.state.seed.at = Date.now() - 600 * 60e3;
+  await engine.poll();
+  await engine.chain;
+  assert.ok(store.state.seed, '0: never ends');
+});

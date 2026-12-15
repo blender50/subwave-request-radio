@@ -309,6 +309,7 @@ export class Engine {
       log.info('steer with no seed; ignored', { adjust });
       return;
     }
+    st.seed.touched = Date.now(); // steering keeps the run going as a request would
     if (adjust === 'like-this') {
       // Reseed from whatever is on air now; handled in tick once we know the current track.
       st.reseedFromCurrent = who || true;
@@ -418,6 +419,20 @@ export class Engine {
     if (await this.promoteRequests(state)) state = await this.sw.state();
 
     if (!st.seed) {
+      this.store.save();
+      return;
+    }
+
+    // WWARDJD: one request doesn't steer the show forever. After RUN_MAX_MINUTES without a new
+    // request or steer, the run ends: our queued picks play out, the station's picker takes over,
+    // and the DJ opens the request line again.
+    const maxMin = this.cfg.shaping.runMaxMinutes || 0;
+    if (maxMin > 0 && !st.heldAnnouncement && Date.now() - (st.seed.touched || st.seed.at) > maxMin * 60e3) {
+      const label = this.label();
+      log.info('run ended: no new request', { seed: label, minutes: maxMin });
+      this.store.record('seed.expired', { seed: st.seed, minutes: maxMin });
+      st.seed = null;
+      this.announce(`That's our ${label} stretch. Requests are open: name an artist or a song and I'll build the next run around it.`);
       this.store.save();
       return;
     }
