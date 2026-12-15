@@ -44,6 +44,8 @@ export const TUNABLES = [
   { key: 'librarian.albumPick', group: 'Lidarr', label: 'Album to add', type: 'enum', options: ['popular', 'newest'] },
   { key: 'librarian.peersPerRequest', group: 'Lidarr', label: 'Artists added per request', type: 'int', min: 0, max: 3 },
   { key: 'librarian.maxPerDay', group: 'Lidarr', label: 'Artists added per 24 hours', type: 'int', min: 0, max: 20 },
+  { key: 'librarian.missingAction', group: 'Lidarr', label: 'When a requested artist is missing', type: 'enum', options: ['add', 'suggest'], help: 'Add: the artist, then its closest missing relatives, up to “Artists added per request”. Suggest: put them on the Suggestions list (Tools) instead.' },
+  { key: 'librarian.relativesAction', group: 'Lidarr', label: 'Relatives of a requested artist you already have', type: 'enum', options: ['add', 'suggest', 'off'], help: 'Add: its closest missing relatives. Suggest: the Suggestions list, to add by hand. Off: nothing (the gap list still notes them).' },
   { key: 'librarian.addFrom', group: 'Lidarr', label: 'Adds come from', type: 'enum', options: ['everyone', 'operator'], help: 'Everyone: any request can add to Lidarr. Operator: only runs started from this page add; listener requests still log their gaps.' },
 
   // Report

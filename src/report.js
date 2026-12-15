@@ -51,13 +51,22 @@ export function buildReport(dataDir, { hours = 24, now = Date.now(), tz = proces
 
   const misses = requests.filter((r) => r.miss);
   const queued = events.filter((e) => e.kind === 'queued').length;
-  const empty = !requests.length && !attempts.length && !hold;
+  // Suggestions to review: new or seen again in this report's period, most-suggested first.
+  const known = new Set(Object.keys(lidarr.attempted || {}));
+  const suggestions = Object.entries(lidarr.suggestions || {})
+    .filter(([k, s]) => s.lastAt >= since && !known.has(k) && !lidarr.dismissed?.[k])
+    .map(([, s]) => s)
+    .sort((a, b) => b.count - a.count || b.lastAt - a.lastAt)
+    .slice(0, 15);
+  const sugText = (s) => `${s.name}${s.count > 1 ? ` (${s.count}×)` : ''}: ${s.requested ? 'requested' : `near ${(s.reasons || []).map((r) => r.for).join(', ')}`}`;
+  const empty = !requests.length && !attempts.length && !hold && !suggestions.length;
   const subject = `${hold ? 'Action needed · ' : ''}Request Radio: ${requests.length} request${requests.length === 1 ? '' : 's'}, ${added.length} added to Lidarr${misses.length + lidarrProblems.length ? `, ${misses.length + lidarrProblems.length} issue(s)` : ''}`;
 
   const problemText = (a) => ({ 'not-found': 'no exact match in Lidarr', 'added-no-album': 'added, but no studio album to monitor', error: `error: ${a.err}` })[a.result] || a.result;
   const addLine = (a) => `${time(a.at)}  ${a.name || '?'}: "${a.album}"${a.for && !a.requested ? ` (for ${a.for})` : ''}`;
   // The Lidarr limit is a rolling 24 h window over counted adds (lidarr.json "adds").
-  const windowAdds = (lidarr.adds || []).filter((a) => a.at > now - 24 * 3600e3).sort((a, b) => a.at - b.at);
+  // The daily cap counts automatic adds only; adds from the Suggestions list are listed with the rest.
+  const windowAdds = (lidarr.adds || []).filter((a) => a.at > now - 24 * 3600e3 && !a.manual).sort((a, b) => a.at - b.at);
   const when = (t) => {
     const d = new Date(t);
     const sameDay = d.toLocaleDateString('en-CA', { timeZone: tz }) === new Date(now).toLocaleDateString('en-CA', { timeZone: tz });
@@ -87,6 +96,10 @@ export function buildReport(dataDir, { hours = 24, now = Date.now(), tz = proces
   T.push('', `LIDARR DAILY LIMIT (${quotaSummary})`);
   for (const a of windowAdds) T.push(`  added ${when(a.at)}  ${a.artist}${a.album ? `: "${a.album}"` : ''}  → slot frees ${when(a.at + 24 * 3600e3)}`);
   if (!windowAdds.length) T.push('  none in use');
+  if (suggestions.length) {
+    T.push('', 'SUGGESTED FOR LIDARR (review on the web UI\'s Tools page)');
+    for (const s of suggestions) T.push(`  ${sugText(s)}`);
+  }
   if (topGaps.length) {
     T.push('', 'MOST-MISSED RELATED ARTISTS');
     T.push('  ' + topGaps.map(([n, c]) => (c > 1 ? `${n} (${c})` : n)).join(', '));
@@ -114,6 +127,7 @@ export function buildReport(dataDir, { hours = 24, now = Date.now(), tz = proces
     table(['Where', 'What', 'Result'], [...misses.map((r) => ['request', `${time(r.t)} "${r.text}"`, r.outcome]), ...lidarrProblems.map((a) => ['Lidarr', a.name, problemText(a)])]),
   );
   H.push(`<h3>Lidarr daily limit</h3><p>${h(quotaSummary)}</p>`, table(['Added', 'Artist', 'Album', 'Slot frees'], windowAdds.map((a) => [when(a.at), a.artist, a.album || '—', when(a.at + 24 * 3600e3)])));
+  if (suggestions.length) H.push(`<h3>Suggested for Lidarr (${suggestions.length})</h3><p style="color:#666">Add or dismiss them on the web UI’s Tools page.</p>`, table(['Artist', 'Times', 'Why'], suggestions.map((s) => [s.name, String(s.count), s.requested ? 'requested' : `near ${(s.reasons || []).map((r) => r.for).join(', ')}`])));
   if (topGaps.length) H.push('<h3>Most-missed related artists</h3>', `<p>${topGaps.map(([n, c]) => h(c > 1 ? `${n} (${c})` : n)).join(', ')}</p>`);
   H.push(`<p style="color:#888;font-size:12px">${queued} tracks queued by the sidecar.</p></div>`);
 

@@ -4,6 +4,16 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
+### Added
+- **Add or suggest, separately for missing artists and for relatives.** Settings → Lidarr has two new choices. *When a requested artist is missing*: add (the artist, then its closest missing relatives, up to "Artists added per request") or suggest. *Relatives of a requested artist you already have*: add (as before), suggest, or off. Before, every artist or song request added relatives, so the daily limit filled up with relatives of artists already in the library. `LIDARR_WHEN_MISSING` and `LIDARR_RELATIVES` set the starting values; the defaults keep the old behaviour.
+- **Suggestions list** on the Tools page: artists not added automatically (set to suggest, held back by the daily limit, or a listener request while adds are limited to the operator), most often suggested first, with why. **Add** gets one album as an automatic add does and doesn't count towards the daily limit; **Dismiss** keeps an artist off the list for good. The daily report lists new suggestions.
+
+### Changed
+- **The daily limit counts automatic adds only.** Adds made from the Suggestions list are listed, marked "by hand", but don't use a slot.
+- **Tools → Library gaps** says what a request for that artist would do now: add, suggest, or nothing.
+
 ## [0.8.4] - 2026-12-14
 
 ### Fixed

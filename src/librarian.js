@@ -6,9 +6,12 @@ import { log } from './log.js';
 
 // Notices which close relatives of a requested artist the library is missing, logs them as a
 // shopping list, and (LIDARR_MODE=add) adds the closest one to Lidarr with a single album.
+// Closest missing relatives kept as suggestions per request.
+const SUGGEST_PER_REQUEST = 3;
+
 export class Librarian {
   constructor({ cfg, dataDir, navidrome, similar, lidarr }) {
-    this.cfg = cfg; // { mode, peersPerRequest, maxPerDay, albumPick, peerLimit }
+    this.cfg = cfg; // { mode, missingAction, relativesAction, addFrom, peersPerRequest, maxPerDay, albumPick, peerLimit }
     this.nd = navidrome;
     this.sim = similar;
     this.lidarr = lidarr;
@@ -42,18 +45,28 @@ export class Librarian {
   // What would happen for this artist, with no side effects (for /debug/gaps).
   async preview(artist) {
     const missing = await this.missingPeers(artist);
-    const next = missing.filter((p) => !this.state.attempted[norm(p.name)]).slice(0, this.cfg.peersPerRequest);
-    return { mode: this.cfg.mode, addsToday: this.addsToday(), maxPerDay: this.cfg.maxPerDay, missing: missing.map((p) => p.name), wouldAdd: next.map((p) => p.name) };
+    const owned = await this.nd.findArtist(artist).then((a) => a && norm(a.name) === norm(artist)).catch(() => false);
+    const action = owned ? this.cfg.relativesAction || 'add' : this.cfg.missingAction || 'add';
+    const next = missing.filter((p) => !this.state.attempted[norm(p.name)] && !this.state.dismissed?.[norm(p.name)]).slice(0, this.cfg.peersPerRequest);
+    return { mode: this.cfg.mode, action, owned, addsToday: this.addsToday(), maxPerDay: this.cfg.maxPerDay, missing: missing.map((p) => p.name), wouldAdd: next.map((p) => p.name) };
   }
 
+  // Automatic adds in the last 24 hours (adds from the Suggestions list don't count).
   addsToday() {
     const dayAgo = Date.now() - 24 * 3600e3;
-    return this.state.adds.filter((a) => a.at > dayAgo).length;
+    return this.state.adds.filter((a) => a.at > dayAgo && !a.manual).length;
   }
 
   // Called (not awaited) whenever a request seeds an artist. `wanted` is an artist a listener asked
   // for by name that the library doesn't have — it goes to the front of the list.
   // `origin` is 'operator' for a run started from the web UI, 'listener' for a request from a player.
+  //
+  // Two cases, each with its own setting (LIDARR_MODE=add is still the master switch for adding):
+  //   - the requested artist is missing (missingAction): add it, then its closest missing relatives
+  //     up to peersPerRequest — or suggest them;
+  //   - the requested artist is already in the library (relativesAction): add its closest missing
+  //     relatives (the old behaviour), suggest them for review, or do nothing.
+  // Whatever isn't added (the setting, the daily cap, LIDARR_ADD_FROM=operator) becomes a suggestion.
   async onSeed(artist, { wanted = null, origin = 'listener' } = {}) {
     if (this.cfg.mode === 'off' || !artist || this.busy.has(norm(artist))) return;
     this.busy.add(norm(artist));
@@ -67,40 +80,106 @@ export class Librarian {
         appendFileSync(this.gapsFile, JSON.stringify({ t: new Date().toISOString(), seed: artist, missing: missing.map((p) => p.name) }) + '\n');
         log.info('library gaps', { seed: artist, missing: missing.slice(0, 8).map((p) => p.name) });
       }
-      if (this.cfg.mode !== 'add' || !this.lidarr.configured) return;
-      // LIDARR_ADD_FROM=operator: listener requests log their gaps (above) but never add.
+      const fresh = missing.filter((p) => !this.state.attempted[norm(p.name)] && !this.state.dismissed?.[norm(p.name)]);
+      if (!fresh.length) return;
+
+      const requestedMissing = fresh.some((p) => p.requested);
+      const action = requestedMissing ? this.cfg.missingAction || 'add' : this.cfg.relativesAction || 'add';
+      if (action === 'off') return;
+      // The suggestion list holds the requested artist and a few of the closest relatives.
+      const shortlist = fresh.slice(0, Math.max(this.cfg.peersPerRequest, SUGGEST_PER_REQUEST));
+      const why = { for: wanted || artist, requested: requestedMissing, origin };
+
+      const canAdd = action === 'add' && this.cfg.mode === 'add' && this.lidarr.configured;
+      if (!canAdd) return this.suggest(shortlist, why);
+      // LIDARR_ADD_FROM=operator: listener requests suggest (and log their gaps) but never add.
       if (this.cfg.addFrom === 'operator' && origin !== 'operator') {
-        if (missing.length) log.info('lidarr add skipped: listener request', { seed: artist, addFrom: 'operator' });
-        return;
+        log.info('lidarr add skipped: listener request', { seed: artist, addFrom: 'operator' });
+        return this.suggest(shortlist, why);
       }
 
       let added = 0;
-      for (const p of missing) {
+      const left = [];
+      for (const p of fresh) {
         if (added >= this.cfg.peersPerRequest) break;
         if (this.addsToday() >= this.cfg.maxPerDay) {
           log.info('lidarr daily limit reached; not adding', { max: this.cfg.maxPerDay });
+          left.push(...fresh.slice(fresh.indexOf(p)));
           break;
         }
-        const key = norm(p.name);
-        if (this.state.attempted[key]) continue;
-        this.state.attempted[key] = { at: Date.now(), name: p.name, for: artist, requested: Boolean(p.requested), result: 'pending' };
-        this.save();
-        const result = await this.addOne(p.name).catch((e) => ({ result: 'error', err: e.message }));
-        this.state.attempted[key] = { ...this.state.attempted[key], ...result };
-        // An artist added without an album yet is still an add: it uses this request's slot and the
-        // day's quota (the album retry fills it in later without counting again).
-        if (result.result === 'added' || result.result === 'added-no-album') {
-          added += 1;
-          this.state.adds.push({ at: Date.now(), artist: p.name, album: result.album || null, for: artist, requested: Boolean(p.requested) });
-        }
-        this.save();
-        log.info('lidarr', { artist: p.name, for: artist, ...result });
+        const r = await this.addAndRecord(p.name, { for: artist, requested: Boolean(p.requested) });
+        if (r.result === 'added' || r.result === 'added-no-album') added += 1;
       }
+      // What the cap held back becomes a suggestion, so it isn't lost.
+      if (left.length) this.suggest(left.slice(0, SUGGEST_PER_REQUEST), why);
     } catch (e) {
       log.warn('librarian failed', { artist, err: e.message });
     } finally {
       this.busy.delete(norm(artist));
     }
+  }
+
+  // One add, recorded in attempted (never tried twice) and adds (the daily cap counts the automatic
+  // ones; `manual` adds, from the Suggestions list, don't count).
+  async addAndRecord(name, { for: forArtist = null, requested = false, manual = false } = {}) {
+    const key = norm(name);
+    this.state.attempted[key] = { at: Date.now(), name, for: forArtist, requested, manual, result: 'pending' };
+    this.save();
+    const result = await this.addOne(name).catch((e) => ({ result: 'error', err: e.message }));
+    this.state.attempted[key] = { ...this.state.attempted[key], ...result };
+    // An artist added without an album yet is still an add: it uses this request's slot and the
+    // day's quota (the album retry fills it in later without counting again).
+    if (result.result === 'added' || result.result === 'added-no-album') {
+      this.state.adds.push({ at: Date.now(), artist: name, album: result.album || null, for: forArtist, requested, ...(manual ? { manual: true } : {}) });
+      if (this.state.suggestions) delete this.state.suggestions[key];
+    }
+    this.save();
+    log.info('lidarr', { artist: name, for: forArtist, ...(manual ? { manual: true } : {}), ...result });
+    return result;
+  }
+
+  // ---------- suggestions: artists to review and add (or dismiss) by hand ----------
+
+  suggest(list, why) {
+    const s = (this.state.suggestions ||= {});
+    const now = Date.now();
+    for (const p of list) {
+      const key = norm(p.name);
+      if (this.state.attempted[key] || this.state.dismissed?.[key]) continue;
+      const e = (s[key] ||= { name: p.name, firstAt: now, count: 0, requested: false, reasons: [] });
+      e.count += 1;
+      e.lastAt = now;
+      e.requested ||= Boolean(p.requested);
+      e.reasons = [{ for: why.for, requested: Boolean(p.requested), at: now }, ...e.reasons.filter((r) => norm(r.for) !== norm(why.for))].slice(0, 5);
+    }
+    this.save();
+    log.info('lidarr suggestions', { for: why.for, suggested: list.map((p) => p.name) });
+  }
+
+  // Most-suggested first (an artist that keeps coming up around different requests), then newest.
+  // Anything Lidarr has since picked up (added by hand, or another way) drops off the list.
+  async suggestions() {
+    const known = this.lidarr.configured ? await this.lidarr.known().catch(() => null) : null;
+    return Object.entries(this.state.suggestions || {})
+      .filter(([key]) => !known?.names.has(key) && !this.state.attempted[key] && !this.state.dismissed?.[key])
+      .map(([key, e]) => ({ key, ...e }))
+      .sort((a, b) => b.count - a.count || b.lastAt - a.lastAt);
+  }
+
+  async addSuggested(name) {
+    if (!this.lidarr.configured) throw Object.assign(new Error('Lidarr isn’t set up (LIDARR_URL and LIDARR_API_KEY)'), { status: 400 });
+    const key = norm(name);
+    const e = this.state.suggestions?.[key];
+    if (!e) throw Object.assign(new Error(`${name} isn’t on the suggestion list`), { status: 404 });
+    return this.addAndRecord(e.name, { for: e.reasons?.[0]?.for || null, requested: e.requested, manual: true });
+  }
+
+  dismiss(name) {
+    const key = norm(name);
+    (this.state.dismissed ||= {})[key] = { at: Date.now(), name };
+    if (this.state.suggestions) delete this.state.suggestions[key];
+    this.save();
+    log.info('lidarr suggestion dismissed', { artist: name });
   }
 
   // Lidarr can take a while to load a new artist's albums. Retry the album pick for a day.

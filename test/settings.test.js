@@ -15,7 +15,7 @@ const cfg = () => ({
   announceMode: 'raw',
   shaping: { defaultShare: 0.3, shareSteps: [0.15, 0.3, 0.5, 0.7, 1], similarMinGenre: 0.3, artistGap: 3, songTopN: 8, promptEvery: 6, maxSeedOnly: 1, christmasOffSeason: true, christmasSeason: '11-15..12-31' },
   timing: { queueAhead: 2, promoteRequests: true, clearOnShowEnd: true, requestMatchTimeoutS: 120, jitLeadS: 150 },
-  librarian: { mode: 'suggest', albumPick: 'popular', peersPerRequest: 1, maxPerDay: 3, addFrom: 'everyone' },
+  librarian: { mode: 'suggest', albumPick: 'popular', peersPerRequest: 1, maxPerDay: 3, addFrom: 'everyone', missingAction: 'add', relativesAction: 'add' },
   report: { to: 'a@b.c', time: '07:30', hours: 24, skipEmpty: true },
   llm: { url: '', model: '', timeoutS: 60 },
 });

@@ -392,6 +392,11 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h2>Suggestions</h2><span class="sub">Artists to add to Lidarr by hand, most often suggested first</span></div>
+        <div class="panel-body" id="sugg-out"><div class="empty">Loading…</div></div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head"><h2>Daily report</h2><span class="sub" id="report-sub"></span>
           <span class="right" style="display:flex;gap:8px"><button class="btn" id="report-refresh">Refresh</button><button class="btn primary" id="report-send">Send now</button></span></div>
         <div class="panel-body"><iframe class="report-frame" id="report-frame" title="Daily report preview" sandbox=""></iframe></div>
@@ -479,7 +484,7 @@ function selectTab(name) {
   $('#crumb').textContent = name[0].toUpperCase() + name.slice(1);
   history.replaceState(null, '', '#' + name);
   if (name === 'settings') { loadConnections(); loadSettings(); }
-  if (name === 'tools') { loadHealth(); loadQuota(); loadReport(); }
+  if (name === 'tools') { loadHealth(); loadQuota(); loadSuggestions(); loadReport(); }
 }
 $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
 
@@ -854,7 +859,11 @@ $('#gaps-form').addEventListener('submit', async (e) => {
     const r = await api('/gaps?artist=' + encodeURIComponent(a));
     $('#gaps-out').innerHTML = r.missing.length
       ? `<p>Missing close relatives of <b>${esc(r.artist)}</b>, closest first:</p><p class="chips">${r.missing.map((m) => `<span>${esc(m)}</span>`).join('')}</p>
-         <p class="muted">${r.mode === 'add' ? (r.wouldAdd.length ? `Next request would add <b>${esc(r.wouldAdd.join(', '))}</b> to Lidarr (${r.addsToday} of ${r.maxPerDay} used today).` : 'Nothing new to add — everything listed was tried before.') : `Lidarr mode is <b>${esc(r.mode)}</b>, so nothing is added automatically.`}</p>`
+         <p class="muted">${r.mode !== 'add' ? `Lidarr mode is <b>${esc(r.mode)}</b>, so nothing is added automatically.`
+           : !r.wouldAdd.length ? 'Nothing new — everything listed was tried or dismissed before.'
+           : r.action === 'off' ? `A request for ${esc(r.artist)} adds and suggests nothing (relatives of artists you have: off).`
+           : r.action === 'suggest' ? `A request for ${esc(r.artist)} would put <b>${esc(r.wouldAdd.join(', '))}</b> on the Suggestions list.`
+           : `A request for ${esc(r.artist)} would add <b>${esc(r.wouldAdd.join(', '))}</b> to Lidarr (${r.addsToday} of ${r.maxPerDay} used today).`}</p>`
       : `<p class="muted">You already have all of ${esc(r.artist)}’s close relatives, in Navidrome or Lidarr.</p>`;
   } catch (err) { $('#gaps-out').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 });
@@ -866,10 +875,41 @@ async function loadQuota() {
       (q.adds.length ? `<table><thead><tr><th>Added</th><th>Artist</th><th>Album</th><th>Why</th><th>Slot frees</th></tr></thead><tbody>${q.adds.map((a) => `<tr><td class="mono">${hhmm(a.at)}</td><td>${esc(a.artist)}</td><td>${esc(a.album || '—')}</td><td>${a.requested ? 'requested' : `related to ${esc(a.for || '?')}`}</td><td class="mono">${hhmm(a.freesAt)}</td></tr>`).join('')}</tbody></table>` : '');
     const label = { added: 'Added', 'added-no-album': 'Added, album pending', 'not-found': 'No exact match', error: 'Error', pending: 'In progress' };
     $('#attempts-out').innerHTML = q.recent.length
-      ? `<table><thead><tr><th>When</th><th>Artist</th><th>Result</th><th>Album</th></tr></thead><tbody>${q.recent.map((a) => `<tr><td class="mono">${new Date(a.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</td><td>${esc(a.artist)}</td><td>${esc(label[a.result] || a.result)}${a.err ? ` <span class="muted">${esc(a.err)}</span>` : ''}</td><td>${esc(a.album || '—')}</td></tr>`).join('')}</tbody></table>`
+      ? `<table><thead><tr><th>When</th><th>Artist</th><th>Result</th><th>Album</th></tr></thead><tbody>${q.recent.map((a) => `<tr><td class="mono">${new Date(a.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</td><td>${esc(a.artist)}${a.manual ? ' <span class="muted">(by hand)</span>' : ''}</td><td>${esc(label[a.result] || a.result)}${a.err ? ` <span class="muted">${esc(a.err)}</span>` : ''}</td><td>${esc(a.album || '—')}</td></tr>`).join('')}</tbody></table>`
       : '<div class="empty">Nothing yet.</div>';
   } catch (err) { $('#quota-out').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
+
+// ---------- Lidarr suggestions ----------
+async function loadSuggestions() {
+  const out = $('#sugg-out');
+  try {
+    const r = await api('/suggestions');
+    if (!r.suggestions.length) {
+      out.innerHTML = '<div class="empty">Nothing to review. Suggestions appear when a request’s missing artist or relatives aren’t added automatically (Settings → Lidarr).</div>';
+      return;
+    }
+    const when = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    out.innerHTML = `<p class="muted">Add gets one album, the same way as an automatic add, and doesn’t count towards the daily limit. Dismiss keeps an artist off this list for good.</p>
+      <table><thead><tr><th>Artist</th><th>Times</th><th>Why</th><th>Last</th><th></th></tr></thead><tbody>${r.suggestions.map((s) => `<tr>
+        <td><b>${esc(s.name)}</b></td><td class="mono">${s.count}</td>
+        <td>${s.requested ? 'requested, not in the library' : `close relative of ${esc((s.reasons || []).map((x) => x.for).join(', '))}`}</td>
+        <td class="mono">${when(s.lastAt)}</td>
+        <td style="white-space:nowrap"><button class="btn" data-sugg-add="${esc(s.name)}" ${r.lidarr ? '' : 'disabled title="Lidarr isn’t set up"'}>Add</button> <button class="link" data-sugg-dismiss="${esc(s.name)}">Dismiss</button></td></tr>`).join('')}</tbody></table>`;
+  } catch (err) { out.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+$('#sugg-out').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  const add = b.dataset.suggAdd, dismiss = b.dataset.suggDismiss;
+  if (!add && !dismiss) return;
+  b.disabled = true;
+  try {
+    if (add) { b.textContent = 'Adding…'; const r = await api('/suggestions/add', { method: 'POST', body: { name: add } }); toast(`${add} added to Lidarr${r.album ? `: “${r.album}”` : ''}.`, true); loadQuota(); }
+    else { await api('/suggestions/dismiss', { method: 'POST', body: { name: dismiss } }); toast(`${dismiss} won’t be suggested again.`, true); }
+  } catch (err) { toast(err.message); }
+  loadSuggestions();
+});
 
 // ---------- SUB/WAVE library hold ----------
 let healthArm = null; // the answer waiting for its confirming second click

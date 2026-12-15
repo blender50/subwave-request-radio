@@ -96,7 +96,8 @@ export function createUi(ctx) {
 
   function quota() {
     const max = cfg.librarian.maxPerDay;
-    const adds = (librarian.state.adds || []).filter((a) => a.at > Date.now() - 24 * 3600e3).sort((a, b) => a.at - b.at);
+    // The cap counts automatic adds only; adds from the Suggestions list are shown apart.
+    const adds = (librarian.state.adds || []).filter((a) => a.at > Date.now() - 24 * 3600e3 && !a.manual).sort((a, b) => a.at - b.at);
     return {
       mode: cfg.librarian.mode,
       used: adds.length,
@@ -106,7 +107,7 @@ export function createUi(ctx) {
       recent: Object.values(librarian.state.attempted || {})
         .sort((a, b) => b.at - a.at)
         .slice(0, 15)
-        .map((a) => ({ at: a.at, artist: a.name, result: a.result, album: a.album || null, for: a.for || null, requested: Boolean(a.requested), err: a.err || null })),
+        .map((a) => ({ at: a.at, artist: a.name, result: a.result, album: a.album || null, for: a.for || null, requested: Boolean(a.requested), manual: Boolean(a.manual), err: a.err || null })),
     };
   }
 
@@ -238,6 +239,19 @@ export function createUi(ctx) {
       }
 
       if (route === '/lidarr' && req.method === 'GET') return json(res, 200, quota()), true;
+      if (route === '/suggestions' && req.method === 'GET') return json(res, 200, { suggestions: await librarian.suggestions(), lidarr: Boolean(cfg.lidarr.url && cfg.lidarr.key) }), true;
+      if (route === '/suggestions/add' && req.method === 'POST') {
+        const { name } = await body(req);
+        const r = await librarian.addSuggested(String(name || ''));
+        if (r.result !== 'added' && r.result !== 'added-no-album') return json(res, 502, { error: `Lidarr: ${r.result}${r.err ? ` (${r.err})` : ''}` }), true;
+        return json(res, 200, { ok: true, ...r }), true;
+      }
+      if (route === '/suggestions/dismiss' && req.method === 'POST') {
+        const { name } = await body(req);
+        if (!String(name || '').trim()) return json(res, 400, { error: 'Which artist?' }), true;
+        librarian.dismiss(String(name));
+        return json(res, 200, { ok: true }), true;
+      }
 
       if (route === '/connections' && req.method === 'GET') return json(res, 200, await checkConnections(ctx)), true;
       if (route === '/connections/test-email' && req.method === 'POST') {

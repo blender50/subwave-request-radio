@@ -34,7 +34,7 @@ test('popular falls back to rating votes, then newest', () => {
   assert.equal(chooseAlbum(noVotes, { pick: 'popular' }).title, 'Total Freedom');
 });
 
-function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => albums, addFrom = 'everyone' } = {}) {
+function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => albums, addFrom = 'everyone', missingAction = 'add', relativesAction = 'add', peersPerRequest = 1 } = {}) {
   const calls = [];
   const lidarr = {
     configured: true,
@@ -50,7 +50,7 @@ function lib({ mode = 'add', maxPerDay = 3, inLidarr = [], albumsFor = () => alb
     topAlbumTitles: async () => ['Failer', 'Failer'],
   };
   const navidrome = { findArtist: async (n) => (n === 'Sarah Harmer' ? { id: 'x', name: n } : null) };
-  const l = new Librarian({ cfg: { mode, peersPerRequest: 1, maxPerDay, albumPick: 'popular', peerLimit: 20, addFrom }, dataDir: mkdtempSync(join(tmpdir(), 'lib-')), navidrome, similar, lidarr });
+  const l = new Librarian({ cfg: { mode, peersPerRequest, maxPerDay, albumPick: 'popular', peerLimit: 20, addFrom, missingAction, relativesAction }, dataDir: mkdtempSync(join(tmpdir(), 'lib-')), navidrome, similar, lidarr });
   return { l, calls };
 }
 
@@ -167,4 +167,53 @@ test('adds from the operator only: listener requests log gaps but add nothing; o
   assert.equal(calls.length, 0, 'listener request: nothing added');
   await l.onSeed('Sarah Harmer', { wanted: 'Feist', origin: 'operator' });
   assert.deepEqual(calls[0], ['add', 'Feist'], 'operator run: the requested artist is added');
+});
+
+test('missing artist added with its top relative; relatives of an artist you have are only suggested', async () => {
+  const { l, calls } = lib({ peersPerRequest: 2, relativesAction: 'suggest' });
+  await l.onSeed('Sarah Harmer', { wanted: 'Feist' }); // Feist isn't in the library
+  assert.deepEqual(calls.filter((c) => c[0] === 'add').map((c) => c[1]), ['Feist', 'Kathleen Edwards'], 'the artist, then its closest relative');
+  calls.length = 0;
+  await l.onSeed('Sarah Harmer'); // in the library: relatives are suggestions, not adds
+  assert.equal(calls.length, 0, 'nothing added');
+  const names = (await l.suggestions()).map((s) => s.name);
+  assert.deepEqual(names, ['Patty Griffin', 'Neko Case'], 'the next closest, not the ones already added');
+});
+
+test('suggestions: counted when they recur, added by hand outside the daily cap, dismissed for good', async () => {
+  const { l, calls } = lib({ relativesAction: 'suggest', maxPerDay: 1 });
+  await l.onSeed('Sarah Harmer');
+  await l.onSeed('Sarah Harmer');
+  let list = await l.suggestions();
+  assert.equal(list[0].count, 2, 'came up twice');
+  // Use up the cap with an automatic add, then add a suggestion by hand anyway.
+  l.state.adds.push({ at: Date.now(), artist: 'Someone' });
+  assert.equal(l.addsToday(), 1);
+  const r = await l.addSuggested('Kathleen Edwards');
+  assert.equal(r.result, 'added');
+  assert.ok(calls.some((c) => c[0] === 'add' && c[1] === 'Kathleen Edwards'));
+  assert.equal(l.addsToday(), 1, 'a hand add doesn\'t count towards the cap');
+  list = await l.suggestions();
+  assert.ok(!list.some((s) => s.name === 'Kathleen Edwards'), 'gone from the list once added');
+  l.dismiss('Patty Griffin');
+  await l.onSeed('Sarah Harmer');
+  assert.ok(!(await l.suggestions()).some((s) => s.name === 'Patty Griffin'), 'dismissed for good');
+});
+
+test('what the daily cap holds back becomes a suggestion; relatives off adds and suggests nothing', async () => {
+  const capped = lib({ maxPerDay: 0 });
+  await capped.l.onSeed('Sarah Harmer', { wanted: 'Feist' });
+  assert.equal(capped.calls.length, 0);
+  assert.equal((await capped.l.suggestions())[0].name, 'Feist', 'the requested artist, first');
+  const off = lib({ relativesAction: 'off' });
+  await off.l.onSeed('Sarah Harmer');
+  assert.equal(off.calls.length, 0);
+  assert.equal((await off.l.suggestions()).length, 0);
+});
+
+test('a listener request with adds limited to the operator suggests instead', async () => {
+  const { l, calls } = lib({ addFrom: 'operator' });
+  await l.onSeed('Sarah Harmer', { wanted: 'Feist' });
+  assert.equal(calls.length, 0);
+  assert.equal((await l.suggestions())[0].name, 'Feist');
 });
