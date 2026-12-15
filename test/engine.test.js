@@ -644,3 +644,49 @@ test('boothFits: song words and artist, a name inside a description, or a plain 
   assert.equal(boothFits({ kind: 'name', name: 'Empire of the Sun' }, 'Empire of the Sun', item), null, 'a real stand-in');
   assert.equal(boothFits({ kind: 'name', name: 'harmer' }, 'harmer', item), null, 'part of a name is not the artist');
 });
+
+test('two requests from one listener a minute apart: the booth track goes to the right one, and the newer run wins', async () => {
+  const COFFEE = { id: 'cs1', title: 'Coffee Stain', artist: 'Sarah Harmer', artistId: 'a-sh' };
+  const MOON = { id: 'mm1', title: 'My Moon My Man', artist: 'Feist', artistId: 'a-feist' };
+  const { engine, store, said, booth } = setup({
+    matchTimeout: 120,
+    ndOverrides: {
+      findArtist: async (n) => (/^sarah harmer$/i.test(n) ? { id: 'a-sh', name: 'Sarah Harmer' } : /^feist$/i.test(n) ? { id: 'a-feist', name: 'Feist' } : null),
+      // "Coffee" fits two Sarah Harmer songs, so it isn't found; "My Moon My Man" is.
+      findSong: async (t) => (/^coffee stain$/i.test(t) ? COFFEE : /^my moon my man$/i.test(t) ? MOON : null),
+    },
+  });
+  const gaps = [];
+  engine.librarian = { onSeed: async (a) => gaps.push(a) };
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'Stereo Steve', text: 'play Coffee by Sarah Harmer' });
+  assert.equal(store.state.pending.at(-1).state, 'miss-waiting');
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'Stereo Steve', text: 'play My Moon My Man by Feist' });
+  assert.equal(store.state.seed.title, 'My Moon My Man');
+  // The booth answers the Feist request first: it isn't the coffee request's stand-in.
+  booth.push({ subsonic_id: 'mm1', title: 'My Moon My Man', artist: 'Feist', requestedBy: 'Stereo Steve', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed.title, 'My Moon My Man', 'still the Feist run');
+  assert.equal(store.state.pending.find((p) => /coffee/i.test(p.text)).state, 'superseded', 'the older request stops waiting');
+  // The booth's coffee track turns up later: it plays, but doesn't take the run back.
+  booth.push({ subsonic_id: 'cs1', title: 'Coffee Stain', artist: 'Sarah Harmer', requestedBy: 'Stereo Steve', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed.title, 'My Moon My Man');
+  assert.ok(!said.some((l) => /can't find/i.test(l)), `no apology: ${said.join(' | ')}`);
+  assert.ok(!gaps.includes('Sarah Harmer') || gaps.indexOf('Sarah Harmer') < gaps.indexOf('Feist'), 'no gap lookup from a mix-up after the Feist run');
+});
+
+test('boothRowFor: a row that answers the request wins over one that answers the same listener\'s other request', () => {
+  const { engine, store } = setup();
+  const coffee = { requestedBy: 'Stereo Steve', intent: { kind: 'song', title: 'Coffee', artist: 'Sarah Harmer' }, wanted: 'Sarah Harmer', state: 'miss-waiting', at: 1 };
+  const feist = { requestedBy: 'Stereo Steve', intent: { kind: 'song', title: 'My Moon My Man', artist: 'Feist' }, state: 'hit', at: 2, answer: { mode: 'song', id: 'mm1', title: 'My Moon My Man', artist: 'Feist' } };
+  store.state.pending = [coffee, feist];
+  const rows = [
+    { subsonic_id: 'mm1', title: 'My Moon My Man', artist: 'Feist', requestedBy: 'Stereo Steve' },
+    { subsonic_id: 'cs1', title: 'Coffee Stain', artist: 'Sarah Harmer', requestedBy: 'Stereo Steve' },
+  ];
+  assert.equal(engine.boothRowFor(coffee, rows)?.title, 'Coffee Stain');
+  assert.equal(engine.boothRowFor(feist, rows)?.title, 'My Moon My Man');
+  assert.equal(engine.boothRowFor(coffee, rows.slice(0, 1)), null, 'only the Feist row: not the coffee request\'s');
+});

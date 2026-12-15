@@ -15,7 +15,7 @@ const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><re
 
 // The web UI: one HTML page at "/", and a JSON API under /ui/api/ behind a password login.
 export function createUi(ctx) {
-  const { cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health, sendTestMail } = ctx;
+  const { cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health, sendTestMail, updates } = ctx;
   const password = process.env.UI_PASSWORD || '';
   const sessions = new Map(); // token → expiry ms
   const failures = new Map(); // ip → [timestamps]
@@ -164,6 +164,7 @@ export function createUi(ctx) {
       }
 
       if (route === '/state' && req.method === 'GET') return json(res, 200, await state()), true;
+      if (route === '/version' && req.method === 'GET') return json(res, 200, updates ? updates.status() : {}), true;
 
       if (route === '/events' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });

@@ -24,6 +24,7 @@ import { LibraryHealth } from './library-health.js';
 import { sendMail } from './smtp.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Settings } from './settings.js';
+import { VERSION, UpdateCheck } from './version.js';
 import { createUi, candidateRows } from './ui.js';
 import { join } from 'node:path';
 
@@ -57,7 +58,9 @@ const sendTestMail = () =>
     text: 'This is a test from Request Radio’s Connections panel. Daily reports will arrive the same way.',
     html: '<p>This is a test from Request Radio’s Connections panel. Daily reports will arrive the same way.</p>',
   });
-const ui = createUi({ cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health, sendTestMail, lidarr });
+const updates = new UpdateCheck({ enabled: cfg.updateCheck });
+updates.start();
+const ui = createUi({ cfg, engine, store, subwave, navidrome, picker, librarian, settings, buildReport, mailReport, health, sendTestMail, lidarr, updates });
 
 const expected = Buffer.from(cfg.hookToken);
 // Accept "Bearer <token>" or a bare "<token>" (the SUB/WAVE field is sent verbatim).
@@ -98,7 +101,7 @@ async function readBody(req) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION });
 
     // Web UI (its own password login) — before the webhook-token check.
     if (await ui(req, res, url)) return;
@@ -161,7 +164,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(cfg.port, () => {
-  log.info('subwave-request-radio listening', { port: cfg.port, show: cfg.show, dryRun: cfg.dryRun });
+  log.info('subwave-request-radio listening', { version: VERSION, port: cfg.port, show: cfg.show, dryRun: cfg.dryRun });
 });
 
 setInterval(() => engine.poll(), cfg.timing.statePollS * 1000);

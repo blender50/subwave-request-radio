@@ -12,6 +12,8 @@ export function loadConfig() {
   return {
     port: num('PORT', 7711),
     dataDir: str('DATA_DIR', './data'),
+    // Once a day, look up the newest release on GitHub to show "vX.Y.Z available" in the web UI
+    updateCheck: str('UPDATE_CHECK', 'true') === 'true',
     logLevel: str('LOG_LEVEL', 'info'),
     dryRun: str('DRY_RUN', 'false') === 'true',
 

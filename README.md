@@ -124,7 +124,7 @@ Check what it would do, with no side effects: `GET /debug/gaps?artist=…` (see 
 
 ## Web UI
 
-Open `http://<host>:7711/` (on Unraid, the **WebUI** link on the container in the Docker tab), and sign in with `UI_PASSWORD`. Leave `UI_PASSWORD` empty to keep the web UI switched off. It's styled to sit alongside SUB/WAVE's own dashboard.
+Open `http://<host>:7711/` (on Unraid, the **WebUI** link on the container in the Docker tab), and sign in with `UI_PASSWORD`. The running version sits in the top bar, linked to its release notes; once a day the sidecar asks GitHub for the newest release and shows **vX.Y.Z available** beside it when there is one (`UPDATE_CHECK=false` turns that off). Leave `UI_PASSWORD` empty to keep the web UI switched off. It's styled to sit alongside SUB/WAVE's own dashboard.
 
 - **Live:** what the show is built around, steering (more / mix it up / only them / more like this; closer / wider in song radio), start a run from any artist or song (it takes over straight away: the old run's queued picks make way, so the new run starts after the current song, and the DJ announces it when its first track airs), clear the run (runs you start are credited to the operator name in Settings, as a studio pick), the artist share, tracks since the last request, the Lidarr limit, the queue (who queued each track: sidecar, request or station, with progress), and a live activity feed.
 - **Settings:** a **Connections** panel listing each service the sidecar uses (SUB/WAVE, Navidrome, Lidarr, email, the request-parsing model, Deezer, ListenBrainz, Last.fm) with its address, whether it's set up and whether it answers, plus **Send test email**. Below it, the show's settings, applied the moment you save, with no restart, and saved to `data/settings.json` (see [Configuration](#configuration)). Passwords, keys and tokens are start-up values only and never appear in the page; the one address there, the request-parsing model server, refuses embedded credentials.
@@ -204,7 +204,7 @@ node --env-file=.env src/server.js           # data goes to ./data; set DATA_DIR
 
 `npm test` runs the tests. Use a process manager (systemd, pm2) to keep it running.
 
-Then check it: `curl -s http://<host>:7711/health` should answer `{"ok":true}`, and the log should end with `subwave-request-radio listening`.
+Then check it: `curl -s http://<host>:7711/health` should answer `{"ok":true,"version":"…"}`, and the log should end with `subwave-request-radio listening` and the version.
 
 ### 2. Add the webhook in SUB/WAVE
 

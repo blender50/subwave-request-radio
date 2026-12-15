@@ -146,6 +146,7 @@ export class Engine {
         this.announce(`I looked, but there's not enough ${what} in the stacks for a run. Send me an artist instead and I'll build around it.`);
       } else if (hit) {
         pending.state = 'hit';
+        pending.answer = { mode: hit.mode, id: hit.trackId || null, title: hit.title || null, artist: hit.artist || null };
         // A run started from the web UI changes direction now, as a DJ would: our picks from the old
         // run that haven't started make way, so the new run's first track plays after the current
         // song, and "we're on X radio" waits until X is actually on air.
@@ -474,8 +475,7 @@ export class Engine {
     const items = [state.current, ...(state.upcoming || [])].filter(Boolean);
     for (const p of this.st.pending) {
       if (!p.awaitBooth) continue;
-      const m = items.find((u) => sameRequester(u.requestedBy, p.requestedBy) && !this.st.queuedByUs.some((q) => sameTrack(q, u)));
-      if (m) p.awaitBooth = false;
+      if (this.boothRowFor(p, items)) p.awaitBooth = false;
     }
   }
 
@@ -520,7 +520,8 @@ export class Engine {
     let changed = false;
     for (const p of st.pending) {
       if (p.promoted || p.state === 'steer' || p.awaitBooth) continue;
-      const at = upcoming.findIndex((u) => sameRequester(u.requestedBy, p.requestedBy) && !isOurs(u));
+      const row = this.boothRowFor(p, upcoming);
+      const at = row ? upcoming.indexOf(row) : -1;
       if (at < 0) continue;
       p.promoted = true;
       const ahead = upcoming.slice(0, at).filter((u) => isOurs(u) || isStationPick(u));
@@ -606,15 +607,32 @@ export class Engine {
     return this.st.pending.find((p) => p.awaitBooth) || null;
   }
 
+  // The booth's row for request `p` among `items` (/state's current + upcoming). The booth tags its
+  // tracks only with who asked, so one listener's two requests a minute apart can't be told apart by
+  // name: a row that answers `p` wins; otherwise the first row that answers none of that listener's
+  // other requests ("Coffee Stain" is the coffee request's, "My Moon My Man" the Feist one's).
+  boothRowFor(p, items) {
+    const mine = items.filter((u) => u && sameRequester(u.requestedBy, p.requestedBy) && !this.st.queuedByUs.some((q) => sameTrack(q, u)));
+    const others = this.st.pending.filter((o) => o !== p && sameRequester(o.requestedBy, p.requestedBy));
+    if (!others.length) return mine[0] || null; // the usual case: one request, one booth track
+    return mine.find((u) => answers(p, u)) || mine.find((u) => !others.some((o) => answers(o, u))) || null;
+  }
+
   // Booth matches for requests we couldn't resolve ourselves.
   reconcileMisses(state) {
     const st = this.st;
     const items = [state.current, ...(state.upcoming || [])].filter(Boolean);
     for (const p of st.pending) {
       if (p.state !== 'miss-waiting') continue;
-      const m = items.find(
-        (u) => sameRequester(u.requestedBy, p.requestedBy) && !st.queuedByUs.some((q) => sameTrack(q, u)),
-      );
+      // A newer request already started a run: it wins, and this one stops waiting quietly. (Arrival
+      // order, not the clock: two requests can land in the same millisecond.)
+      const newer = st.pending.slice(st.pending.indexOf(p) + 1);
+      if (st.seed && newer.some((o) => ['hit', 'stand-in', 'fallback'].includes(o.state))) {
+        p.state = 'superseded';
+        log.info('older request superseded by a newer run', { who: p.requestedBy, text: p.text });
+        continue;
+      }
+      const m = this.boothRowFor(p, items);
       if (m) {
         p.state = 'stand-in';
         this.run('stand-in', () => this.adoptStandIn(p, m));
@@ -814,4 +832,14 @@ export function boothFits(intent, wanted, item) {
     return holds(name, item.artist) ? 'song' : null;
   }
   return null;
+}
+
+// Does booth row `u` answer request `p`? A request we resolved ourselves: the same track (song) or
+// artist. One we're waiting on: the booth's track fits what was asked (boothFits).
+function answers(p, u) {
+  const a = p.answer;
+  if (a?.mode === 'song') return (a.id && (u.subsonic_id || u.id) === a.id) || (norm(u.title) === norm(a.title) && norm(u.artist) === norm(a.artist));
+  if (a?.mode === 'artist') return norm(u.artist) === norm(a.artist);
+  if (a) return false;
+  return Boolean(boothFits(p.intent, p.wanted, u));
 }

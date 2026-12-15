@@ -50,6 +50,9 @@
   .brand svg { width: 22px; height: 22px; }
   .crumbs { color: var(--muted); padding-left: 18px; border-left: var(--border); }
   .crumbs b { color: var(--ink); }
+  .ver { color: var(--muted); font-size: 12px; margin-left: 12px; text-decoration: none; }
+  .ver:hover, .ver:focus-visible { color: var(--ink); text-decoration: underline; }
+  #update { margin-left: 10px; text-decoration: none; }
   .topbar .spacer { flex: 1; }
   .onair { display: flex; align-items: center; gap: 8px; }
   .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--rule); }
@@ -251,6 +254,8 @@
       SUB / WAVE
     </div>
     <div class="crumbs caps">Request Radio / <b id="crumb">Live</b></div>
+    <a class="ver mono" id="ver" target="_blank" rel="noopener" hidden></a>
+    <a class="badge red caps" id="update" target="_blank" rel="noopener" hidden></a>
     <div class="spacer"></div>
     <span class="badge red caps" id="dry" hidden>Dry run</span>
     <div class="onair"><span class="dot" id="onair-dot"></span><span id="onair-text" class="caps">Off air</span></div>
@@ -480,6 +485,22 @@ $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.
 
 // ---------- live ----------
 let last = null;
+// Version (and, once a day, whether a newer release exists).
+async function loadVersion() {
+  try {
+    const v = await api('/version');
+    if (!v.version) return;
+    const ver = $('#ver');
+    ver.textContent = 'v' + v.version;
+    ver.href = v.url;
+    ver.title = 'Release notes for this version';
+    ver.hidden = false;
+    const up = $('#update');
+    up.hidden = !v.updateAvailable;
+    if (v.updateAvailable) { up.textContent = `v${v.latest} available`; up.href = v.latestUrl || v.url; up.title = 'What’s new'; }
+  } catch {}
+}
+
 async function refresh() {
   try {
     last = await api('/state');
@@ -923,12 +944,15 @@ async function start() {
   $('#login').hidden = true;
   $('#app').hidden = false;
   await loadSettings().catch(() => {});
+  loadVersion();
   const want = (location.hash || '#live').slice(1);
   selectTab(['live', 'settings', 'tools'].includes(want) ? want : 'live');
   await refresh();
   connectFeed();
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+  clearInterval(start.verTimer);
+  start.verTimer = setInterval(loadVersion, 3600e3); // picks up the daily update check
 }
 (async () => {
   try {

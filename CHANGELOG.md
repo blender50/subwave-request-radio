@@ -4,6 +4,15 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-14
+
+### Added
+- **The version is visible.** The web UI's top bar shows the running version, linked to its release notes; `/health` answers `{"ok":true,"version":"…"}`; the start-up log line includes it.
+- **Update hint.** Once a day the sidecar asks GitHub for the newest release and shows "vX.Y.Z available" beside the version (helpful outside Unraid, which has its own update check). `UPDATE_CHECK=false` turns it off.
+
+### Fixed
+- **Two requests from one listener a minute apart got crossed.** The booth tags its tracks only with who asked, so while one request was still waiting for the booth (two songs fit "Coffee"), the booth's track for the next one (Feist's "My Moon My Man") was taken as the first one's stand-in: the run was reseeded and a gap lookup ran for the wrong artist. A booth track now goes to the request it answers, never to another of that listener's requests, and a request still waiting when a newer one has started a run stops waiting: the newest request wins.
+
 ## [0.8.2] - 2026-12-14
 
 ### Fixed
