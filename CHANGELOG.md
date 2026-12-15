@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-15
+
+### Fixed
+- **The station's picker could slip a track into a run.** SUB/WAVE's picker starts choosing the next track when a song begins and can take several seconds; a run started in that window (a Start run three seconds after a track began, here) got the station's pick queued in the middle of it. While a run is on, a station automatic pick that appears is now taken out and the slot filled by the run: never a listener's request or a track queued by hand, and a row the mixer won't give back is left alone after one try, so it isn't retried on every poll.
+
 ## [0.10.1] - 2026-12-15
 
 ### Fixed

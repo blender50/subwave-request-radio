@@ -403,6 +403,13 @@ export class Engine {
       return;
     }
 
+    // Inside a run, the station's picker shouldn't add tracks: one that started choosing just before
+    // the run began (it starts when a song does) can still deliver after. Take it out, and the slot
+    // is ours to fill below.
+    if (this.cfg.timing.dropStationPicksInRun !== false && (state.upcoming || []).some((u) => !u.requestedBy && (!u.source || u.source === 'ai'))) {
+      if (await this.dropStationPicks('the station picked inside a run')) state = await this.sw.state();
+    }
+
     const upcoming = state.upcoming || [];
     // Our picks count as waiting until track.play shows them airing. /state is only used to
     // notice ones an operator removed (absent from the queue well after we queued them).
@@ -514,7 +521,9 @@ export class Engine {
     if (!state?.upcoming?.length) return 0;
     const idOf = (u) => u.subsonic_id || u.id || null;
     const isOurs = (u) => this.st.queuedByUs.some((q) => (idOf(u) && q.id === idOf(u)) || sameTrack(q, u));
-    const picks = state.upcoming.filter((u) => !u.requestedBy && (!u.source || u.source === 'ai') && !isOurs(u) && !u.locked);
+    // A row we couldn't take out before (the mixer has it) isn't tried again.
+    this.stationKeep ||= new Set();
+    const picks = state.upcoming.filter((u) => !u.requestedBy && (!u.source || u.source === 'ai') && !isOurs(u) && !u.locked && !(u.qid && this.stationKeep.has(u.qid)));
     let n = 0;
     for (const u of picks) {
       const r = await this.sw.removeQueued(idOf(u), u.qid && state.queueRev ? { qid: u.qid, expectRev: state.queueRev } : {}).catch((e) => ({ removed: false, reason: e.message }));
@@ -523,6 +532,7 @@ export class Engine {
         n += 1;
         log.info('removed a station pick', { why, track: `${u.artist} – ${u.title}` });
       } else {
+        if (u.qid) this.stationKeep.add(u.qid);
         log.info('could not remove a station pick', { why, track: `${u.artist} – ${u.title}`, reason: r.reason || 'not in the queue' });
       }
     }

@@ -568,15 +568,17 @@ test('1.36: clearing our picks removes our row, never a listener\'s request for 
 
 test('1.36: a request queued behind the station\'s own pick jumps it, and the pick is dropped (the Aerosmith case)', async () => {
   const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
-  const { moves } = v136(ctx);
-  const { engine, upcoming, booth, removedIds } = ctx;
+  v136(ctx);
+  const { engine, upcoming, removedIds } = ctx;
   // Open for requests: nothing of ours queued, the station's picker has the next slot.
   upcoming.push({ subsonic_id: 'st1', title: 'Voodoo Medicine Man', artist: 'Aerosmith', requestedBy: null });
   await engine.onWebhook({ event: 'request.received', requestedBy: 'steve', text: 'play MGMT' });
-  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'steve', source: 'request' });
+  // In SUB/WAVE's queue, rows stand in the order they were added: the booth's track is in before our picks.
+  upcoming.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'steve', source: 'request' });
   await engine.poll();
   await engine.chain;
-  assert.equal(moves.length, 1);
+  // The run starts on the request, so the station's pick is taken out before the booth's track
+  // even lands (or jumped and dropped, if it was already there): either way the request plays next.
   assert.equal(upcoming[0].title, 'Kids', 'the request plays next');
   assert.deepEqual(removedIds, ['st1'], 'the station pick it jumped is gone');
   assert.ok(!upcoming.some((u) => u.artist === 'Aerosmith'));
@@ -736,4 +738,29 @@ test('Start run also removes the station\'s leftover automatic picks (never a re
   const first = store.state.queuedByUs[0];
   await engine.onWebhook({ event: 'track.play', sourceTrackId: first.id, title: first.title, artist: first.artist, source: 'operator', requestedBy: 'studio' });
   assert.equal(engine.status().airing, 'on-air');
+});
+
+test('inside a run, a station pick that slips in is taken out and the slot refilled; a row the mixer holds is tried once', async () => {
+  const ctx = setup({ queueAhead: 2 });
+  v136(ctx);
+  const { engine, upcoming, removedIds, store } = ctx;
+  await engine.uiSeed('Foster the People');
+  await engine.chain;
+  assert.equal(store.state.queuedByUs.length, 2);
+  // The station's picker, which started before the run, delivers a pick.
+  upcoming.push({ subsonic_id: 'vh1', title: 'Best of Both Worlds', artist: 'Van Halen', requestedBy: null });
+  await engine.poll();
+  await engine.chain;
+  assert.ok(removedIds.includes('vh1'), 'taken out');
+  assert.ok(!upcoming.some((u) => u.subsonic_id === 'vh1'));
+  // One the mixer won't give back: tried once, then left alone.
+  let tries = 0;
+  const plain = engine.sw.removeQueued;
+  engine.sw.removeQueued = async (id, o) => (id === 'held1' ? (tries++, { removed: false, reason: 'committed' }) : plain(id, o));
+  upcoming.unshift({ subsonic_id: 'held1', title: 'Held', artist: 'Station', requestedBy: null });
+  await engine.poll();
+  await engine.chain;
+  await engine.poll();
+  await engine.chain;
+  assert.equal(tries, 1, 'not retried every poll');
 });
