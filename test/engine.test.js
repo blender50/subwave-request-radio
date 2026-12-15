@@ -717,3 +717,23 @@ test('a superseded request\'s booth track is not moved ahead of the newer run, a
   await engine.promoteRequests(state);
   assert.deepEqual(moves, [], 'the stand-in stays behind the Feist run');
 });
+
+test('Start run also removes the station\'s leftover automatic picks (never a request or a hand-queued track); status says up next until the run airs', async () => {
+  const ctx = setup({ queueAhead: 3 });
+  v136(ctx);
+  const { engine, upcoming, removedIds, store } = ctx;
+  // The previous show's pick is waiting, behind a listener's request and a track queued by hand.
+  upcoming.push(
+    { subsonic_id: 'tdc', title: 'The Dark Canuck', artist: 'The Tragically Hip', requestedBy: null },
+    { subsonic_id: 'req1', title: 'Song for Pat', artist: 'Someone', requestedBy: 'pat', source: 'request' },
+    { subsonic_id: 'hand1', title: 'Hand Picked', artist: 'Op', requestedBy: 'studio', source: 'operator' },
+  );
+  await engine.uiSeed('Foster the People');
+  await engine.chain;
+  assert.ok(removedIds.includes('tdc'), 'the station pick made way');
+  assert.ok(!removedIds.includes('req1') && !removedIds.includes('hand1'), 'the request and the hand-queued track stay');
+  assert.equal(engine.status().airing, 'up-next', 'not on air yet');
+  const first = store.state.queuedByUs[0];
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: first.id, title: first.title, artist: first.artist, source: 'operator', requestedBy: 'studio' });
+  assert.equal(engine.status().airing, 'on-air');
+});

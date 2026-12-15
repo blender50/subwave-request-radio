@@ -153,7 +153,10 @@ export class Engine {
         // run that haven't started make way, so the new run's first track plays after the current
         // song, and "we're on X radio" waits until X is actually on air.
         const fromUi = e.origin === 'ui';
-        if (fromUi && this.cfg.timing.promoteRequests !== false) await this.clearOurPicks('new run from the web UI');
+        if (fromUi && this.cfg.timing.promoteRequests !== false) {
+          await this.clearOurPicks('new run from the web UI');
+          await this.dropStationPicks('new run from the web UI');
+        }
         this.setSeed(hit, who, intent.adjust, { holdUntilAirs: !e.simulated || fromUi, test: pending.test, studio: fromUi });
         // The booth queues its own track for a real request: count it as the opening seed play,
         // so our first pick isn't the same artist (or the same song) back to back.
@@ -503,6 +506,29 @@ export class Engine {
     this.st.queuedByUs = [];
   }
 
+  // The station's own automatic picks still waiting (the previous show's, or the picker's between
+  // runs) make way for a run started from the web UI, as they do for a request that starts one.
+  // Never a listener's request or a track queued by hand; a row the mixer already took plays out.
+  async dropStationPicks(why) {
+    let state = await this.sw.state().catch(() => null);
+    if (!state?.upcoming?.length) return 0;
+    const idOf = (u) => u.subsonic_id || u.id || null;
+    const isOurs = (u) => this.st.queuedByUs.some((q) => (idOf(u) && q.id === idOf(u)) || sameTrack(q, u));
+    const picks = state.upcoming.filter((u) => !u.requestedBy && (!u.source || u.source === 'ai') && !isOurs(u) && !u.locked);
+    let n = 0;
+    for (const u of picks) {
+      const r = await this.sw.removeQueued(idOf(u), u.qid && state.queueRev ? { qid: u.qid, expectRev: state.queueRev } : {}).catch((e) => ({ removed: false, reason: e.message }));
+      if (r.queueRev) state = { ...state, queueRev: r.queueRev };
+      if (r.removed) {
+        n += 1;
+        log.info('removed a station pick', { why, track: `${u.artist} – ${u.title}` });
+      } else {
+        log.info('could not remove a station pick', { why, track: `${u.artist} – ${u.title}`, reason: r.reason || 'not in the queue' });
+      }
+    }
+    return n;
+  }
+
   // WWARDJD: a request plays next. When the booth's track for a listener's request sits behind
   // anything still waiting (our picks or the station's own), move the request to play next
   // (SUB/WAVE 1.36+: POST /dj/queue/move, to 'next'): listener requests may pass the AI's picks, and
@@ -756,6 +782,9 @@ export class Engine {
       seed: st.seed && { artist: st.seed.artist || null, title: st.seed.title || null, country: st.seed.country || null, genre: st.seed.genre || null, requestedBy: st.seed.requestedBy || null },
       artistShare: st.share,
       songCloseness: st.topN,
+      // 'up-next' until the run's first track airs (its announcement is still held), then 'on-air':
+      // so the DJ says "coming up" rather than "we're into" while the previous show's track plays.
+      airing: st.seed ? (st.heldAnnouncement ? 'up-next' : 'on-air') : null,
       tracksSinceSeed: st.sinceSeed,
       tracksSinceRequest: st.sinceRequest,
       pendingRequests: st.pending.filter((p) => p.state === 'miss-waiting').length,

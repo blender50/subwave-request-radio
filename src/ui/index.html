@@ -679,7 +679,7 @@ $('#clear-btn').addEventListener('click', async () => {
 });
 
 // ---------- activity feed (server-sent events) ----------
-const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a request': '⇡', 'moved a request to play next': '⇡', lidarr: '＋', 'library gaps': '…', 'show started': '■', 'show ended': '■', 'removed our pick': '✂', 'report emailed': '✉', 'run cleared': '✕', 'settings changed': '⚙', 'takeover started': '▶', 'takeover ended': '■' };
+const ICON = { queued: '♪', request: '✉', seed: '◎', 'made room for a request': '⇡', 'moved a request to play next': '⇡', lidarr: '＋', 'library gaps': '…', 'show started': '■', 'show ended': '■', 'removed our pick': '✂', 'removed a station pick': '✂', 'report emailed': '✉', 'run cleared': '✕', 'settings changed': '⚙', 'takeover started': '▶', 'takeover ended': '■' };
 function describe(e) {
   switch (e.msg) {
     case 'queued': return `Queued <b>${esc(e.artist)}</b> – ${esc(e.title)} <span class="why">(${esc(e.source)})</span>`;
@@ -696,6 +696,7 @@ function describe(e) {
     case 'takeover ended': return `Takeover of <b>${esc(e.show)}</b> ended: back to the schedule`;
     case 'show started': case 'show ended': return `${e.msg === 'show started' ? 'Show started' : 'Show ended'} <span class="why">${esc(e.show?.name || '')}</span>`;
     case 'removed our pick': return `Removed ${esc(e.track)} <span class="why">(${esc(e.why)})</span>`;
+    case 'removed a station pick': return `Removed the station’s ${esc(e.track)} <span class="why">(${esc(e.why)})</span>`;
     case 'country pool': return `Country pool (${esc(e.country)}): ${esc(e.tracks)} tracks from ${esc(e.artists)} artists${e.style ? ` <span class="why">(${esc(e.inStyle)} in ${esc(e.style)})</span>` : ''}`;
     case 'genre pool': return `${esc(Array.isArray(e.genre) ? e.genre.join(', ') : e.genre)} pool: ${esc(e.tracks)} tracks`;
     case 'dj says': return `DJ: “${esc(e.text)}”`;

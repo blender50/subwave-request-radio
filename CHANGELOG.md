@@ -4,6 +4,12 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-15
+
+### Fixed
+- **A run started from the web UI waited behind the station's leftover pick.** Start run removed the sidecar's own old picks but not the station's automatic ones (after a takeover, the previous show's), so one more of them played before the run. Now they make way too, as they do for a request that starts a run: only automatic station picks, never a listener's request or a track queued by hand, and nothing the mixer has already taken.
+- **The DJ said "we're into" a run that hadn't started.** `/status` now has `airing`: "up-next" until the run's first track plays, then "on-air". The skill passes it on, and its brief tells the DJ to say the run is coming up rather than describe a change that hasn't happened. Copy the updated skill to SUB/WAVE (README, Install step 3), keeping your `SIDECAR_URL`.
+
 ## [0.10.0] - 2026-12-15
 
 ### Added

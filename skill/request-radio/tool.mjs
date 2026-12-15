@@ -15,6 +15,7 @@ export default async function requestRadio(ctx, state, services) {
       available: true,
       mode: s.mode, // "open" | "artist" | "song"
       label: s.label, // e.g. "Foster the People radio"
+      airing: s.airing, // "on-air" | "up-next" (its first track hasn't played yet) | null
       seed: s.seed, // { artist, title, requestedBy } or null
       tracksSinceRequest: s.tracksSinceRequest,
     };
