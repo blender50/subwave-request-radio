@@ -5,6 +5,9 @@ import { norm } from './navidrome.js';
 import { log } from './log.js';
 import { isChristmas } from './seasonal.js';
 
+// Relatives we must own before a request for a missing artist becomes a set in their vein.
+const MISSING_RUN_MIN_RELATIVES = 2;
+
 const MAX_PLAYED = 500;
 
 export class Engine {
@@ -240,8 +243,12 @@ export class Engine {
     // A run started from the web UI is a studio pick: credit it as one, never as a listener's request.
     const credit = who && !studio ? ` Thanks for the request, ${who}.` : '';
     const lead = who && studio ? `${who} in the studio picked ${name}. ` : '';
+    // A run for an artist we don't have yet ("missing"): a set in their vein, from relatives we own.
+    const vein = (ordered, opener) =>
+      `${ordered ? `${seed.artist} is on order and not in the stacks yet` : `No ${seed.artist} on the shelves yet`}, so ${opener ? `here's a little ${opener} to start ` : `here's `}a set in that vein.${credit}`;
     let text;
-    if (standInFor && onOrder) text = `${standInFor} is on order and not in the stacks yet, so let's roll with ${name} for now.${credit}`;
+    if (seed.missing) text = vein(onOrder, null);
+    else if (standInFor && onOrder) text = `${standInFor} is on order and not in the stacks yet, so let's roll with ${name} for now.${credit}`;
     else if (standInFor) text = `Hey, I can't find ${standInFor} in the stacks, but maybe we can roll with ${name}.${credit}`;
     else if (this.st.share === 1) text = `${lead}You got it: all ${seed.artist} for a while.${credit}`;
     else text = `${lead}We're on ${this.label()} now.${credit} Keep the requests coming.`;
@@ -251,19 +258,20 @@ export class Engine {
     // track can only join the queue behind what's already lined up, so wait until it actually airs.
     this.st.heldAnnouncement = {
       text,
-      upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : `${name} is coming up next.${who && !studio ? ` That one's for ${who}.` : ''}`,
+      upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : seed.missing ? `A set in ${seed.artist}'s vein is coming up next.` : `${name} is coming up next.${who && !studio ? ` That one's for ${who}.` : ''}`,
       // The booth is playing a different artist for the request than the one we're building on.
       placeholder: placeholder
-        ? { from: placeholder, text: `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up ${someOf(seed.artist)}.${credit}` }
+        ? { from: placeholder, text: seed.missing ? vein(onOrder, placeholder) : `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up ${someOf(seed.artist)}.${credit}` }
         : null,
+      missing: Boolean(seed.missing),
       who: studio ? null : who, // a studio pick has no booth track to match by requester
       // "Can't find" lines are checked again when they air: the librarian may have added the artist
       // to Lidarr since (it runs alongside), and then it's on order.
       onOrder: standInFor && !onOrder
         ? {
             name: standInFor,
-            text: `${standInFor} is on order and not in the stacks yet, so let's roll with ${name} for now.${credit}`,
-            placeholder: placeholder ? `${standInFor} is on order and not in the stacks yet, so here's a little ${placeholder} while I line up ${someOf(seed.artist)}.${credit}` : null,
+            text: seed.missing ? vein(true, null) : `${standInFor} is on order and not in the stacks yet, so let's roll with ${name} for now.${credit}`,
+            placeholder: placeholder ? (seed.missing ? vein(true, placeholder) : `${standInFor} is on order and not in the stacks yet, so here's a little ${placeholder} while I line up ${someOf(seed.artist)}.${credit}`) : null,
           }
         : null,
       mode: seed.mode,
@@ -285,7 +293,7 @@ export class Engine {
       (h.mode === 'song' && e.sourceTrackId && e.sourceTrackId === h.trackId) ||
       // Country runs: our first pick airing (or anything from that country the booth played).
       (h.mode === 'country' && ((e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId)) || this.countries?.countryOf(e.artist) === h.country)) ||
-      (h.mode === 'genre' && e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId));
+      ((h.mode === 'genre' || h.missing) && e.sourceTrackId && this.st.queuedByUs.some((q) => q.id === e.sourceTrackId));
     if (isIt) {
       const viaPlaceholder = h.placeholder && norm(e.artist) === norm(h.placeholder.from);
       const ordered = await onOrder();
@@ -756,6 +764,19 @@ export class Engine {
       // them, build the run on the closest relative instead, and take the stand-in out of the queue
       // so the run's first track answers the request. One the mixer already has plays out.
       const owned = await this.picker.libraryArtistsLike(p.wanted, 8).catch(() => []);
+      // WWARDJD: enough relatives on the shelves → a set in the requested artist's vein, centred on
+      // them (their relatives, not the relatives of whichever one we own), joined by the artist
+      // themselves once Lidarr's download lands. The booth's stand-in stays if it's one of those
+      // relatives (a fine opener); otherwise it makes way, as below.
+      if (owned.length >= MISSING_RUN_MIN_RELATIVES && !p.intent?.describes) {
+        const fits = owned.some((a) => norm(a.name) === norm(item.artist));
+        const replaced = !fits && this.cfg.timing.replacePoorStandIn !== false && (await this.removeStandIn(p, item));
+        this.setSeed({ mode: 'artist', artist: p.wanted, artistId: null, missing: true }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: replaced ? null : item.artist, test: p.test, studio: p.studio });
+        this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, missingRun: true, replaced });
+        this.store.save();
+        await this.tick('stand-in');
+        return;
+      }
       if (owned.length && !owned.some((a) => norm(a.name) === norm(item.artist))) {
         const a = owned[0];
         const replaced = this.cfg.timing.replacePoorStandIn !== false && (await this.removeStandIn(p, item));
@@ -793,8 +814,10 @@ export class Engine {
       }
     }
     if (!alt) {
-      const artists = await this.picker.libraryArtistsLike(p.intent.artist || lookup, 1).catch(() => []);
-      if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
+      const artists = await this.picker.libraryArtistsLike(p.intent.artist || lookup, 8).catch(() => []);
+      const artistAsk = p.intent.kind === 'artist' || p.intent.kind === 'name';
+      if (artistAsk && !p.intent.describes && p.wanted && artists.length >= MISSING_RUN_MIN_RELATIVES) alt = { mode: 'artist', artist: p.wanted, artistId: null, missing: true };
+      else if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
     }
     // Already in Lidarr, just not downloaded and scanned yet: it's on order, and the DJ can say so.
     const onOrder = Boolean(p.wanted && !p.intent?.describes && (await this.librarian?.inLidarr(p.wanted).catch(() => false)));

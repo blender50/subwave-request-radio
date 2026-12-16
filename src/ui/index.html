@@ -418,6 +418,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// A time, with the day when it isn't today (a slot that frees tomorrow at 8:16).
+const dayHhmm = (t) => (new Date(t).toDateString() === new Date().toDateString() ? hhmm(t) : `${new Date(t).toLocaleDateString([], { weekday: 'short' })} ${hhmm(t)}`);
 const hhmmss = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -624,7 +626,7 @@ function renderState(s) {
   gauge($('#g-lidarr'), q.max ? q.used / q.max : 0, { redFrom: 0.99 });
   $('#lidarr-val').textContent = `${q.used}/${q.max}`;
   $('#lidarr-val').classList.toggle('red', q.used >= q.max);
-  $('#lidarr-foot').textContent = q.nextFree ? `next slot ${hhmm(q.nextFree)}` : `${q.max - q.used} left`;
+  $('#lidarr-foot').textContent = q.nextFree ? `next slot ${dayHhmm(q.nextFree)}` : `${q.max - q.used} left`;
   $('#lidarr-mode').textContent = q.mode;
 
   $('#cell-dot').classList.toggle('live', on);
@@ -917,8 +919,8 @@ $('#gaps-form').addEventListener('submit', async (e) => {
 async function loadQuota() {
   try {
     const q = await api('/lidarr');
-    $('#quota-out').innerHTML = `<p>${q.used} of ${q.max} used in the last 24 hours${q.nextFree ? `; the next slot frees at <b>${hhmm(q.nextFree)}</b>` : `; ${q.max - q.used} available now`}.${q.byHand ? ` <span class="muted">${q.byHand} added by hand, not counted.</span>` : ''} Mode: <b>${esc(q.mode)}</b>.${q.used ? ' <button class="btn" id="quota-reset" style="padding:2px 10px;margin-left:6px">Reset the count</button>' : ''}</p>` +
-      (q.adds.length ? `<table><thead><tr><th>Added</th><th>Artist</th><th>Album</th><th>Why</th><th>Slot frees</th></tr></thead><tbody>${q.adds.map((a) => `<tr><td class="mono">${hhmm(a.at)}</td><td>${esc(a.artist)}</td><td>${esc(a.album || '—')}</td><td>${a.requested ? 'requested' : `related to ${esc(a.for || '?')}`}</td><td class="mono">${hhmm(a.freesAt)}</td></tr>`).join('')}</tbody></table>` : '');
+    $('#quota-out').innerHTML = `<p>${q.used} of ${q.max} used in the last 24 hours${q.nextFree ? `; the next slot frees at <b>${dayHhmm(q.nextFree)}</b>` : `; ${q.max - q.used} available now`}.${q.byHand ? ` <span class="muted">${q.byHand} added by hand, not counted.</span>` : ''} Mode: <b>${esc(q.mode)}</b>.${q.used ? ' <button class="btn" id="quota-reset" style="padding:2px 10px;margin-left:6px">Reset the count</button>' : ''}</p>` +
+      (q.adds.length ? `<table><thead><tr><th>Added</th><th>Artist</th><th>Album</th><th>Why</th><th>Slot frees</th></tr></thead><tbody>${q.adds.map((a) => `<tr><td class="mono">${hhmm(a.at)}</td><td>${esc(a.artist)}</td><td>${esc(a.album || '—')}</td><td>${a.requested ? 'requested' : `related to ${esc(a.for || '?')}`}</td><td class="mono">${dayHhmm(a.freesAt)}</td></tr>`).join('')}</tbody></table>` : '');
     const label = { added: 'Added', 'added-no-album': 'Added, album pending', 'not-found': 'No exact match', error: 'Error', pending: 'In progress' };
     $('#attempts-out').innerHTML = q.recent.length
       ? `<table><thead><tr><th>When</th><th>Artist</th><th>Result</th><th>Album</th></tr></thead><tbody>${q.recent.map((a) => `<tr><td class="mono">${new Date(a.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</td><td>${esc(a.artist)}${a.manual ? ' <span class="muted">(by hand)</span>' : ''}</td><td>${esc(label[a.result] || a.result)}${a.err ? ` <span class="muted">${esc(a.err)}</span>` : ''}</td><td>${esc(a.album || '—')}</td></tr>`).join('')}</tbody></table>`

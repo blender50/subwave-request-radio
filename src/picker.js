@@ -184,8 +184,21 @@ export class Picker {
   }
 
   // The seed artist's own tracks: top songs first (shuffled among themselves), then the rest.
-  seedPool(st) {
+  async seedPool(st) {
     const seed = st.seed;
+    // A run for an artist we didn't have: every 10 minutes, see whether Lidarr's download has
+    // reached the library. When it has, they join the run, opening the next stretch.
+    if (seed.missing && !seed.artistId) {
+      const found = await this.memo(`missing:${norm(seed.artist)}:${Math.floor(Number(this.now()) / 600e3)}`, async () => {
+        const a = await this.nd.findArtist(seed.artist).catch(() => null);
+        return a && norm(a.name) === norm(seed.artist) ? a : null;
+      });
+      if (!found) return [];
+      seed.artistId = found.id;
+      seed.arrived = Date.now();
+      st.picks = { total: 0, seed: 0 }; // their first track comes next, then the usual share
+      log.info('requested artist arrived in the library', { artist: seed.artist });
+    }
     return this.memo(`artist:${seed.artistId}`, async () => {
       const top = await this.nd.topSongs(seed.artist, 30).catch(() => []);
       const all = await this.nd.artistSongs(seed.artistId);

@@ -4,6 +4,14 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
+### Added
+- **A set in a missing artist's vein.** Asked for PJ Harvey (not in the library), the show became "The Kills radio": the closest relative we own took the centre, with its own share and its own relatives (The Raconteurs is close to The Kills, further from PJ Harvey). Now, when at least two of the requested artist's relatives are on the shelves, the run is centred on the requested artist: "PJ Harvey radio" with no PJ Harvey yet, picked from her relatives as ranked in Tools → Similar artists. The DJ says "No PJ Harvey on the shelves yet, so here's a set in that vein", or "PJ Harvey is on order and not in the stacks yet…" when Lidarr has her. Every 10 minutes the sidecar checks the library: once Lidarr's download lands, the artist joins the run, opening the next stretch with one of their tracks, then at the usual share. With fewer relatives owned, the run is built on the closest one, as before.
+
+### Fixed
+- **"Slot frees 8:16 AM"** for a slot that frees tomorrow: the Lidarr limit shows the day when it isn't today ("Thu 8:16 AM").
+
 ### Added
 - **docs/subwave-issue-artist-miss-title-match.md:** filed as [SUB/WAVE #2614](https://github.com/perminder-klair/subwave/issues/2614). An artist request with no library match ("play PJ Harvey") was answered with a title fragment match (Van Morrison's "Whatever Happened to P.J. Proby"), logged as confidence 1 with no artist miss.
 

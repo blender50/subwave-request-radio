@@ -849,3 +849,38 @@ test('a poor stand-in still in the queue is taken out: the run on the closest re
   assert.match(all, /can't find Empire of the Sun in the stacks, but maybe we can roll with MGMT/);
   assert.doesNotMatch(all, /Van Morrison/);
 });
+
+test('a request for an artist we lack becomes a set in their vein, centred on them; they join it once they land', async () => {
+  let landed = false;
+  const { engine, store, said } = setup({
+    queueAhead: 2,
+    ndOverrides: {
+      findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : /phoenix/i.test(n) ? { id: 'a-phx', name: 'Phoenix' } : /foster/i.test(n) && landed ? { id: 'a-ftp', name: 'Foster the People' } : null),
+      findSong: async () => null,
+    },
+  });
+  // Relatives we own (Deezer): MGMT and Phoenix.
+  engine.picker.libraryArtistsLike = async () => [{ id: 'a-mgmt', name: 'MGMT', match: 0.9, via: 'deezer' }, { id: 'a-phx', name: 'Phoenix', match: 0.8, via: 'deezer' }];
+  engine.librarian = { onSeed: async () => {}, inLidarr: async () => true };
+  await engine.uiSeed('Foster the People');
+  await engine.chain;
+  const seed = store.state.seed;
+  assert.deepEqual([seed.mode, seed.artist, seed.missing], ['artist', 'Foster the People', true], 'centred on the requested artist');
+  assert.equal(engine.label(), 'Foster the People radio');
+  assert.ok(store.state.queuedByUs.length >= 1);
+  assert.ok(store.state.queuedByUs.every((q) => ['MGMT', 'Phoenix'].includes(q.artist)), 'picks from their relatives');
+  // The run's first pick airs: the DJ says what it is.
+  const first = store.state.queuedByUs[0];
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: first.id, title: first.title, artist: first.artist, source: 'operator', requestedBy: 'studio' });
+  // Lidarr has them (on order): the line says so, and offers a set in their vein.
+  const heard = [...said, ...(store.state.announcements || [])].join(' | ');
+  assert.match(heard, /Foster the People is on order and not in the stacks yet, so here's a set in that vein/);
+  assert.doesNotMatch(heard, /roll with|line up/);
+  // Lidarr's download lands: the next picks include them, starting with one of theirs.
+  landed = true;
+  engine.picker.now = () => new Date(Date.now() + 11 * 60e3); // past the 10-minute check
+  store.state.queuedByUs = [];
+  const pick = await engine.picker.next(store.state);
+  assert.equal(pick.track.artist, 'Foster the People', 'they open the next stretch');
+  assert.equal(store.state.seed.artistId, 'a-ftp');
+});
