@@ -48,6 +48,8 @@ export class Picker {
       const pool = await this.genrePool(seed);
       return this.nextFromPool(st, pool, 'genre');
     }
+    const arrived = seed.awaiting ? await this.arrivedRequest(st) : null;
+    if (arrived) return arrived;
     return seed.mode === 'artist' ? this.nextArtist(st) : this.nextSong(st);
   }
 
@@ -181,6 +183,25 @@ export class Picker {
     // station back rather than playing one artist on a loop.
     if ((st.picks?.seedOnly || 0) >= (this.shaping.maxSeedOnly ?? 1)) return { handBack: true };
     return this.fallbackSeedArtist(st);
+  }
+
+  // A run built on a stand-in, for an artist Lidarr has on order: every 10 minutes, see whether
+  // they've reached the library. When they have, one of their top tracks plays next, once.
+  async arrivedRequest(st) {
+    const w = st.seed.awaiting;
+    const found = await this.memo(`await:${norm(w.artist)}:${Math.floor(Number(this.now()) / 600e3)}`, async () => {
+      const name = await this.canonicalName(w.artist);
+      const a = await this.nd.findArtist(name).catch(() => null);
+      return a && (norm(a.name) === norm(name) || norm(a.name) === norm(w.artist)) ? a : null;
+    });
+    if (!found) return null;
+    const top = await this.nd.topSongs(found.name, 10).catch(() => []);
+    const all = top.length ? top : await this.nd.artistSongs(found.id).catch(() => []);
+    const t = all.find((x) => this.eligible(st, x));
+    if (!t) return null;
+    st.seed.awaiting = null;
+    log.info('requested artist arrived in the library', { artist: found.name, run: st.seed.artist });
+    return { track: t, source: 'requested-arrived', arrivedFor: { artist: found.name, who: w.who } };
   }
 
   // The seed artist's own tracks: top songs first (shuffled among themselves), then the rest.

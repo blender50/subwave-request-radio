@@ -4,6 +4,14 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-16
+
+### Added
+- **The requested artist, once they land.** Asked for Lou Reed (two relatives owned), the run became Bob Dylan radio while Lidarr fetched *Transformer*, and Lou Reed would never have joined it. A run built on a stand-in now checks the library every 10 minutes; when the requested artist arrives, one of their top tracks plays next, once, and the DJ says "Lou Reed just came into the stacks, so here's the one you asked for, Platter Pete."
+
+### Fixed
+- **An open web UI tab after an update.** The version badge showed the new release while the page still ran the old code (missing the new "isn't in the library" note, for one). The page now reloads itself when the sidecar's version changes (checked every 10 minutes).
+
 ## [0.12.1] - 2026-12-16
 
 ### Fixed

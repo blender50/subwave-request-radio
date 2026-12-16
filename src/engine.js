@@ -226,9 +226,12 @@ export class Engine {
     return null;
   }
 
-  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false, describes = false, onOrder = false } = {}) {
+  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false, describes = false, onOrder = false, awaitArtist = false } = {}) {
     const sh = this.cfg.shaping;
     this.st.seed = { ...seed, requestedBy: who, at: Date.now(), sid: randomUUID() };
+    // Built on a stand-in for an artist we don't have: if Lidarr's download lands mid-run, play
+    // the one they asked for (the picker checks every 10 minutes).
+    if (awaitArtist && standInFor && !describes && !seed.missing && !test) this.st.seed.awaiting = { artist: standInFor, who: studio ? null : who };
     this.st.share = seed.mode === 'artist' ? (adjust === 'just' ? 1 : adjust === 'more' ? step(sh.shareSteps, sh.defaultShare, +1) : adjust === 'less' ? step(sh.shareSteps, sh.defaultShare, -1) : sh.defaultShare) : null;
     this.st.topN = seed.mode === 'song' ? sh.songTopN : null;
     this.st.sinceSeed = 0;
@@ -395,6 +398,10 @@ export class Engine {
       for (const p of st.pending) if (sameRequester(p.requestedBy, e.requestedBy)) p.awaitBooth = false;
     }
     await this.releaseHeld(e);
+    if (st.arrivalLine && id === st.arrivalLine.id) {
+      this.announce(st.arrivalLine.text);
+      st.arrivalLine = null;
+    }
     if (st.handBackLine && (id === st.handBackLine.afterId || st.seed)) {
       if (!st.seed) this.announce(st.handBackLine.text); // a new request since makes the line moot
       st.handBackLine = null;
@@ -517,6 +524,10 @@ export class Engine {
       if (norm(pick.track.artist) === norm(st.seed?.artist)) st.picks.seed += 1;
       if (pick.source === 'seed-artist-only') st.picks.seedOnly = (st.picks.seedOnly || 0) + 1;
       st.playedIds = [pick.track.id, ...st.playedIds].slice(0, MAX_PLAYED); // reserve it
+      if (pick.arrivedFor) {
+        const { artist, who } = pick.arrivedFor;
+        st.arrivalLine = { id: pick.track.id, text: `${artist} just came into the stacks, so here's the one you asked for${who ? `, ${who}` : ''}.` };
+      }
       this.store.record('queued', { source: pick.source, track: pick.track, seed: this.label() });
       log.info('queued', { source: pick.source, artist: pick.track.artist, title: pick.track.title });
       queued += 1;
@@ -781,7 +792,7 @@ export class Engine {
       if (owned.length && !owned.some((a) => norm(a.name) === norm(item.artist))) {
         const a = owned[0];
         const replaced = this.cfg.timing.replacePoorStandIn !== false && (await this.removeStandIn(p, item));
-        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: replaced ? null : item.artist, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
+        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: replaced ? null : item.artist, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes), awaitArtist: true });
         this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, overriddenBy: a.name, replaced });
         this.store.save();
         await this.tick('stand-in');
@@ -789,7 +800,7 @@ export class Engine {
       }
     }
     if (s && wantArtist && s.artistId) {
-      this.setSeed({ mode: 'artist', artist: s.artist, artistId: s.artistId }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
+      this.setSeed({ mode: 'artist', artist: s.artist, artistId: s.artistId }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes), awaitArtist: true });
     } else if (s) {
       this.setSeed({ mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, alreadyQueued: true }, p.requestedBy, null, { standInFor: p.wanted, holdUntilAirs: true, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
     } else {
@@ -825,7 +836,7 @@ export class Engine {
     const named = alt?.missing ? alt.artist : p.wanted;
     const onOrder = Boolean(named && !p.intent?.describes && (await this.librarian?.inLidarr(named).catch(() => false)));
     if (alt) {
-      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: named, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes), onOrder });
+      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: named, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes), onOrder, awaitArtist: p.intent.kind === 'artist' || p.intent.kind === 'name' });
     } else {
       this.announce(onOrder
         ? `${p.wanted} is on order and not in the stacks yet, and there's nothing like it on the shelves, so we'll stay where we are for now. Keep the requests coming.`

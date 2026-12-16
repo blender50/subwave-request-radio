@@ -540,6 +540,9 @@ async function loadVersion() {
   try {
     const v = await api('/version');
     if (!v.version) return;
+    // The sidecar was updated under an open tab: reload, so the page's own code matches it.
+    if (loadVersion.seen && loadVersion.seen !== v.version) return location.reload();
+    loadVersion.seen = v.version;
     const ver = $('#ver');
     ver.textContent = 'v' + v.version;
     ver.href = v.url;
@@ -1067,7 +1070,7 @@ async function start() {
   clearInterval(start.takeTimer);
   start.takeTimer = setInterval(() => { if (!document.hidden) loadTakeover(); }, 30000);
   clearInterval(start.verTimer);
-  start.verTimer = setInterval(loadVersion, 3600e3); // picks up the daily update check
+  start.verTimer = setInterval(loadVersion, 10 * 60e3); // a sidecar update (reloads the page), and the daily update check
 }
 (async () => {
   try {
