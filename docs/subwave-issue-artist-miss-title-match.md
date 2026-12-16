@@ -41,3 +41,5 @@ When a request names an artist and the library has no track by them (every artis
 - When the artist lookups are all empty, set `artistMiss` and steer the agent to similar artists, rather than the loose candidates.
 
 Context: I run a sidecar (Request Radio, https://github.com/blender50/subwave-request-radio) that builds a run on the closest relative of a missing artist. It now takes out a stand-in like this when it's still in the queue, but other stations would get the title match.
+
+Filed as https://github.com/perminder-klair/subwave/issues/2614

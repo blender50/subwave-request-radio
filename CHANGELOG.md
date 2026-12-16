@@ -5,7 +5,7 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 ## [Unreleased]
 
 ### Added
-- **docs/subwave-issue-artist-miss-title-match.md:** a draft SUB/WAVE issue. An artist request with no library match ("play PJ Harvey") was answered with a title fragment match (Van Morrison's "Whatever Happened to P.J. Proby"), logged as confidence 1 with no artist miss.
+- **docs/subwave-issue-artist-miss-title-match.md:** filed as [SUB/WAVE #2614](https://github.com/perminder-klair/subwave/issues/2614). An artist request with no library match ("play PJ Harvey") was answered with a title fragment match (Van Morrison's "Whatever Happened to P.J. Proby"), logged as confidence 1 with no artist miss.
 
 ## [0.11.1] - 2026-12-16
 
