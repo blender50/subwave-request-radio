@@ -12,7 +12,10 @@ export class Navidrome {
     const token = createHash('md5').update(this.cfg.pass + salt).digest('hex');
     const u = new URL(`${this.cfg.url}/rest/${method}`);
     const all = { u: this.cfg.user, t: token, s: salt, v: '1.16.1', c: 'subwave-request-radio', f: 'json', ...params };
-    for (const [k, v] of Object.entries(all)) if (v !== undefined) u.searchParams.set(k, String(v));
+    for (const [k, v] of Object.entries(all)) {
+      if (Array.isArray(v)) for (const x of v) u.searchParams.append(k, String(x));
+      else if (v !== undefined) u.searchParams.set(k, String(v));
+    }
     const json = await fetchJson(u);
     const r = json?.['subsonic-response'];
     if (!r || r.status !== 'ok') throw new Error(`Subsonic ${method} failed: ${JSON.stringify(r?.error || r)}`);
@@ -125,6 +128,15 @@ export class Navidrome {
   async songsByGenre(genre, count = 100, offset = 0) {
     const r = await this.call('getSongsByGenre', { genre, count, offset });
     return (r.songsByGenre?.song || []).map(song);
+  }
+
+  // A new playlist of these songs, in order. Returns its id.
+  async createPlaylist(name, songIds, { isPublic = false } = {}) {
+    const r = await this.call('createPlaylist', { name, songId: songIds });
+    const id = r.playlist?.id;
+    if (!id) throw new Error('Navidrome returned no playlist id');
+    if (isPublic) await this.call('updatePlaylist', { playlistId: id, public: true });
+    return id;
   }
 
   async getSong(id) {

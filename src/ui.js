@@ -258,6 +258,13 @@ export function createUi(ctx) {
 
       if (route === '/lidarr' && req.method === 'GET') return json(res, 200, quota()), true;
 
+      // Set lists: each run's aired tracks, saved as a Navidrome playlist on request.
+      if (route === '/runs' && req.method === 'GET') return json(res, 200, { runs: engine.runs(), autoSave: Boolean(cfg.playlists?.autoSave) }), true;
+      if (route === '/runs/save' && req.method === 'POST') {
+        const { sid } = await body(req);
+        return json(res, 200, { ok: true, saved: await engine.saveRun(String(sid || '')) }), true;
+      }
+
       // Takeover: put the Request Radio show on air now, from this page, or end a takeover of it.
       if (route === '/takeover' && req.method === 'GET') return json(res, 200, await takeoverStatus()), true;
       if (route === '/takeover' && req.method === 'POST') {

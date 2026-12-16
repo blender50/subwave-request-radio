@@ -24,6 +24,11 @@ export const TUNABLES = [
   { key: 'shaping.artistGap', group: 'Artist radio', label: 'Tracks before a similar artist can repeat', type: 'int', min: 0, max: 10 },
   { key: 'shaping.songTopN', group: 'Song radio', label: 'Sound-alikes to choose from', type: 'int', min: 1, max: 50, help: 'Fewer stays closer to the requested song.' },
 
+  // Playlists
+  { key: 'playlists.autoSave', group: 'Playlists', label: 'Save every run as a playlist when it ends', type: 'bool', help: 'Each run’s set list (what aired, in order) becomes a Navidrome playlist, ready to edit in SUB/WAVE’s Playlists. Off: save runs by hand from the Live page.' },
+  { key: 'playlists.minTracks', group: 'Playlists', label: 'Shortest run to save automatically', type: 'int', min: 1, max: 50, help: 'In tracks aired.' },
+  { key: 'playlists.public', group: 'Playlists', label: 'Make saved playlists public', type: 'bool', help: 'Needed if SUB/WAVE signs in to Navidrome as a different user from the sidecar.' },
+
   // Christmas
   { key: 'shaping.christmasOffSeason', group: 'Christmas', label: 'Keep Christmas songs out of other runs outside the season', type: 'bool', help: 'Asking for Christmas music (or a Christmas song) still plays it any time.' },
   { key: 'shaping.christmasOnlyWhenAsked', group: 'Christmas', label: 'Christmas songs only when someone asks for them', type: 'bool', help: 'On: never in other runs, even in the season. Asking for Christmas music, or a Christmas song, still plays it.' },

@@ -921,3 +921,53 @@ test('a run built on one relative plays the requested artist once, when they lan
   await engine.flushAnnouncements?.();
   assert.match([...said, ...(store.state.announcements || [])].join(' | '), /Foster the People just came into the stacks, so here's the one you asked for, Platter Pete\./);
 });
+
+test('set lists: the booth track and our picks in order, station picks left out; saved as a playlist; auto-saved when the run ends', async () => {
+  const made = [];
+  const { engine, store, airNext, airOther } = setup({
+    ndOverrides: { createPlaylist: async (name, ids, opts) => (made.push({ name, ids, opts }), `pl${made.length}`) },
+  });
+  engine.cfg.playlists = { autoSave: false, public: true, minTracks: 2 };
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'alex', text: 'play Foster the People' });
+  await engine.chain;
+  // The booth's track for alex's request, then a station pick, then ours.
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: 'booth1', title: 'Pumped Up Kicks', artist: 'Foster the People', source: 'request', requestedBy: 'alex' });
+  await airOther(1);
+  await airNext();
+  await airNext();
+  const run = engine.runs()[0];
+  assert.equal(run.label, 'Foster the People radio');
+  assert.equal(run.who, 'alex');
+  assert.ok(run.onAir);
+  assert.equal(run.tracks[0].id, 'booth1');
+  assert.equal(run.tracks.length, 3);
+  assert.ok(!run.tracks.some((t) => t.id === 'other1'), 'station pick left out');
+
+  const saved = await engine.saveRun(run.sid);
+  assert.equal(made[0].name.startsWith('Foster the People radio · alex · '), true, made[0].name);
+  assert.deepEqual(made[0].ids, run.tracks.map((t) => t.id));
+  assert.equal(made[0].opts.isPublic, true);
+  assert.equal(saved.count, 3);
+
+  // Auto-save: the next request ends this run; one more track aired since the manual save, so it
+  // isn't skipped... but it was saved already, so auto-save leaves it alone.
+  engine.cfg.playlists.autoSave = true;
+  await airNext();
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'sam', text: 'play MGMT' });
+  await engine.chain;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(made.length, 1, 'a run saved by hand is not saved again automatically');
+  const [now, prev] = engine.runs();
+  assert.equal(now.label, 'MGMT radio');
+  assert.ok(prev.endedAt && !prev.onAir);
+  // Air until MGMT's run has two tracks of its own (FTP picks queued before the request may air first).
+  for (let i = 0; i < 6 && engine.runs()[0].tracks.length < 2; i++) await airNext();
+  assert.equal(engine.runs()[0].tracks.length, 2);
+  // MGMT's run ends with the show; it is saved automatically.
+  store.reset();
+  engine.closeRuns();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(made.length, 2);
+  assert.ok(made[1].name.startsWith('MGMT radio · sam'), made[1].name);
+  assert.equal(engine.runs().length, 2, 'set lists outlive a show reset');
+});

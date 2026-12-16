@@ -59,6 +59,10 @@ SUB/WAVE ──webhook: request.received, track.play──▶ sidecar :7711 ─�
 
 The sidecar only acts while `/api/now-playing` reports an `activeShow` whose name matches the show name in Settings → Show (`SHOW_MATCH`). `activeShow` has `name`, `persona` and `guests`, with no id, so renaming the show in SUB/WAVE means renaming it there too. All state resets when the show starts and when it ends, and again whenever `DRY_RUN` changes. When the show ends, the sidecar also removes its picks that haven't started yet (`CLEAR_ON_SHOW_END`), so the next show begins on its own music right after the current song.
 
+### Set lists and playlists
+
+Each run keeps its set list: the booth's track for the request, then every track the run played, in order (station picks in between stay out). The Live page lists the last 20 runs; **Save as playlist** makes a Navidrome playlist ("Pretenders radio · Platter Pete · Wed, Dec 16"), which SUB/WAVE's Playlists page shows, ready to rename, reorder, edit, pin to a show or put on air. A run still on air can be saved again later (a new playlist, so edits to the first are kept). `PLAYLIST_AUTO_SAVE=true` saves every run of at least `PLAYLIST_MIN_TRACKS` when it ends. Playlists are public by default (`PLAYLIST_PUBLIC`), so SUB/WAVE sees them even when it signs in to Navidrome as another user.
+
 ### Requests
 
 - **Hit:** the sidecar finds the artist or song in Navidrome itself (typo-tolerant for names of 5+ letters, up to 2 letters off) and reseeds at once. It queues nothing until the booth's own track for the request appears in the queue, so the request always plays before our picks. The booth's track counts as the first seed play.

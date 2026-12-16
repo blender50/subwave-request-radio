@@ -37,3 +37,25 @@ test('one clear title is found; no clear winner, or an artist we lack: no guess'
   assert.equal(await nd({ Feist: ['Inside Out', 'Out of Mind'] }).findSong('Out', 'Feist'), null, 'two titles, equally close');
   assert.equal(await nd(lib).findSong('Coffee', 'Kathleen Edwards'), null);
 });
+
+test('createPlaylist sends every song id, in order, then makes it public', async () => {
+  const n = new Navidrome({ url: 'http://x', user: 'u', pass: 'p' });
+  const urls = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => {
+    urls.push(new URL(String(u)));
+    const method = new URL(String(u)).pathname.split('/').pop();
+    const body = method === 'createPlaylist' ? { 'subsonic-response': { status: 'ok', playlist: { id: 'pl9' } } } : { 'subsonic-response': { status: 'ok' } };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const id = await n.createPlaylist('Pretenders radio · Platter Pete · Wed, Dec 16', ['a', 'b', 'c'], { isPublic: true });
+    assert.equal(id, 'pl9');
+    assert.deepEqual(urls[0].searchParams.getAll('songId'), ['a', 'b', 'c']);
+    assert.equal(urls[0].searchParams.get('name'), 'Pretenders radio · Platter Pete · Wed, Dec 16');
+    assert.equal(urls[1].pathname.split('/').pop(), 'updatePlaylist');
+    assert.equal(urls[1].searchParams.get('public'), 'true');
+  } finally {
+    globalThis.fetch = real;
+  }
+});

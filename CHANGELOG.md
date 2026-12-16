@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-16
+
+### Added
+- **Set lists, saved as playlists.** Each run keeps what it played, in order: the booth's track for the request, then the run's picks (station picks in between stay out). The Live page lists the last 20 runs, with their tracks; **Save as playlist** creates a Navidrome playlist named after the run, requester and day, which shows up in SUB/WAVE's Playlists to rename, reorder, pin to a show or put on air. A run still on air can be saved again as it grows (a new playlist, so edits to the earlier one stay). Settings → Playlists: save every run automatically when it ends (`PLAYLIST_AUTO_SAVE`, off), the shortest run to save (`PLAYLIST_MIN_TRACKS`, 4), and public playlists (`PLAYLIST_PUBLIC`, on: needed if SUB/WAVE signs in to Navidrome as another user). Set lists survive the show ending.
+
 ### Changed
 - **"monitored again after its refresh" says why nothing was searched:** `reason: has files` (already downloaded) or `reason: album not found` (the album to fetch isn't under that artist in Lidarr).
 

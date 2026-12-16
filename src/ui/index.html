@@ -351,6 +351,11 @@
           <div class="panel-body feed" id="feed"><div class="empty">Nothing yet. Requests, picks and Lidarr adds appear here as they happen.</div></div>
         </div>
       </div>
+
+      <div class="panel" style="margin-top:26px">
+        <div class="panel-head"><h2>Set lists</h2><span class="sub">What each run played, in order. Save one as a Navidrome playlist, then edit, reorder or schedule it in SUB/WAVE’s Playlists.</span></div>
+        <div class="panel-body" id="runs"><div class="empty">Loading…</div></div>
+      </div>
     </section>
 
     <!-- ===== SETTINGS ===== -->
@@ -500,6 +505,34 @@ $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.
 let last = null;
 // Takeover: put the show on air now, or end a takeover of it.
 let takeoverState = null;
+async function loadRuns() {
+  const out = $('#runs');
+  try {
+    const r = await api('/runs');
+    if (!r.runs.length) { out.innerHTML = '<div class="empty">No runs yet. Each request’s run keeps its set list here.</div>'; return; }
+    const when = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    out.innerHTML = `<table><thead><tr><th>Run</th><th>Started</th><th>Tracks</th><th></th></tr></thead><tbody>${r.runs.map((x) => {
+      const more = x.saved && x.tracks.length > x.saved.count;
+      const action = !x.tracks.length ? '<span class="muted">Nothing aired yet</span>'
+        : x.saved && !more ? `<span class="muted">Saved as “${esc(x.saved.name)}”</span>`
+        : `<button class="btn" data-run-save="${esc(x.sid)}">${more ? `Save again (${x.tracks.length - x.saved.count} more)` : 'Save as playlist'}</button>`;
+      return `<tr><td><b>${esc(x.label)}</b>${x.onAir ? ' <span class="badge red caps">On air</span>' : ''}${x.who ? `<div class="hint">for ${esc(x.who)}</div>` : ''}
+          ${x.tracks.length ? `<details><summary class="hint">Tracks</summary><ol class="hint">${x.tracks.map((t) => `<li>${esc(t.artist)} – ${esc(t.title)}</li>`).join('')}</ol></details>` : ''}</td>
+        <td class="mono">${when(x.startedAt)}</td><td class="mono">${x.tracks.length}</td><td style="white-space:nowrap">${action}</td></tr>`;
+    }).join('')}</tbody></table>${r.autoSave ? '<p class="muted">Runs are also saved automatically when they end (Settings → Playlists).</p>' : ''}`;
+  } catch (err) { out.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+$('#runs').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-run-save]');
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  b.textContent = 'Saving…';
+  try {
+    await api('/runs/save', { method: 'POST', body: { sid: b.dataset.runSave } });
+    loadRuns();
+  } catch (err) { b.outerHTML = `<span class="hint" style="color:var(--red)">${esc(err.message)}</span>`; }
+});
+
 async function loadTakeover() {
   const el = $('#takeover');
   try {
@@ -1061,6 +1094,7 @@ async function start() {
   await loadSettings().catch(() => {});
   loadVersion();
   loadTakeover();
+  loadRuns();
   const want = (location.hash || '#live').slice(1);
   selectTab(['live', 'settings', 'tools'].includes(want) ? want : 'live');
   await refresh();
@@ -1068,7 +1102,7 @@ async function start() {
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   clearInterval(start.takeTimer);
-  start.takeTimer = setInterval(() => { if (!document.hidden) loadTakeover(); }, 30000);
+  start.takeTimer = setInterval(() => { if (!document.hidden) { loadTakeover(); loadRuns(); } }, 30000);
   clearInterval(start.verTimer);
   start.verTimer = setInterval(loadVersion, 10 * 60e3); // a sidecar update (reloads the page), and the daily update check
 }

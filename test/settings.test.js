@@ -18,6 +18,7 @@ const cfg = () => ({
   librarian: { mode: 'suggest', albumPick: 'popular', peersPerRequest: 1, maxPerDay: 3, addFrom: 'everyone', missingAction: 'add', relativesAction: 'add' },
   report: { to: 'a@b.c', time: '07:30', hours: 24, skipEmpty: true },
   llm: { url: '', model: '', timeoutS: 60 },
+  playlists: { autoSave: false, public: true, minTracks: 4 },
 });
 
 test('every tunable points at a real config value', () => {

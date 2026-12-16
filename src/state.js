@@ -41,8 +41,8 @@ export class Store {
   }
 
   reset() {
-    const { dryRun } = this.state;
-    this.state = { ...freshState(), dryRun };
+    const { dryRun, runs } = this.state;
+    this.state = { ...freshState(), dryRun, runs }; // set lists outlive the show
     this.save();
   }
 

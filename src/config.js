@@ -88,6 +88,13 @@ export function loadConfig() {
     // raw = read verbatim in the DJ's voice (meaning survives); styled = LLM rewrites it in persona.
     announceMode: str('ANNOUNCE_MODE', 'raw'),
 
+    // Each run's set list (what aired), saved as a Navidrome playlist on request or automatically.
+    playlists: {
+      autoSave: str('PLAYLIST_AUTO_SAVE', 'false') === 'true',
+      public: str('PLAYLIST_PUBLIC', 'true') === 'true', // visible to every Navidrome user (SUB/WAVE's own, if it signs in as another)
+      minTracks: num('PLAYLIST_MIN_TRACKS', 4), // auto-save only runs this long
+    },
+
     timing: {
       requestMatchTimeoutS: num('REQUEST_MATCH_TIMEOUT_S', 120),
       statePollS: num('STATE_POLL_S', 10),

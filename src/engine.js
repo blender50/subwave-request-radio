@@ -101,6 +101,7 @@ export class Engine {
       // Hand over cleanly: picks of ours that haven't started would otherwise spill into the next show.
       if (!active && this.cfg.timing.clearOnShowEnd !== false) await this.clearOurPicks('show ended');
       this.store.reset();
+      this.closeRuns(); // the show's last run ended with it
       this.picker.clearCache();
       this.st.showActive = active;
       this.store.save();
@@ -241,6 +242,7 @@ export class Engine {
     this.st.picks = { total: 0, seed: 0 }; // what WE have picked for this seed (drives the share)
     this.picker.clearCache();
     log.info('seed', { seed: this.st.seed, share: this.st.share });
+    this.startRun({ who: studio ? null : who, carryOn: !announce });
     // Off the critical path: note (and maybe fetch) close relatives the library is missing.
     // For a missing artist, look for gaps around *that* artist, not the stand-in.
     if (this.librarian && !test && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed((!describes && standInFor) || seed.artist, { wanted: (!describes && standInFor) || null, origin: studio ? 'operator' : 'listener' }).catch(() => {});
@@ -366,13 +368,15 @@ export class Engine {
     if (!this.st.showActive) return;
     const st = this.st;
     const id = e.sourceTrackId;
-    let ours = id && st.queuedByUs.some((q) => q.id === id);
+    const mine = id ? st.queuedByUs.find((q) => q.id === id) : null;
+    let ours = Boolean(mine);
     // DRY_RUN: nothing we "queue" really airs, so treat each track start as our oldest pick airing.
     if (this.cfg.dryRun && !ours && st.queuedByUs.length) {
       st.queuedByUs.shift();
     }
 
     if (id) st.playedIds = [id, ...st.playedIds.filter((x) => x !== id)].slice(0, MAX_PLAYED);
+    this.noteAired(e, mine);
     if (e.artist) st.recentArtists = [e.artist, ...st.recentArtists].slice(0, 20);
     if (ours) st.queuedByUs = st.queuedByUs.filter((q) => q.id !== id);
 
@@ -429,6 +433,7 @@ export class Engine {
     if (why === 'poll') await this.refreshShow();
     // Read the state only now: a show change resets it, and the old object still says on air.
     const st = this.st;
+    this.closeRuns(); // a run that ended (expired, handed back) since
     if (!st.showActive) return;
 
     let state = await this.sw.state();
@@ -868,6 +873,74 @@ export class Engine {
     } catch (e) {
       log.warn('dj say failed', { err: e.message });
     }
+  }
+
+  // ---------- set lists ----------
+  // Each run keeps what aired for it, in order: the booth's track for the request, then our picks.
+  // Station picks in between stay out. Kept for the last 20 runs; saved as Navidrome playlists.
+
+  startRun({ who, carryOn = false }) {
+    const st = this.st;
+    st.runs ||= [];
+    const cur = st.runs[0];
+    // "More like this one" reseeds mid-run: the same set carries on under the new seed.
+    if (carryOn && cur && !cur.endedAt) {
+      cur.sid = st.seed.sid;
+      return;
+    }
+    this.closeRuns();
+    st.runs.unshift({ sid: st.seed.sid, label: this.label(), who: who || null, startedAt: Date.now(), tracks: [] });
+    st.runs = st.runs.slice(0, 20);
+  }
+
+  noteAired(e, mine) {
+    const st = this.st;
+    if (!e.sourceTrackId || !st.runs?.length) return;
+    // Our pick goes to the run it was picked for (one queued just before a new request still airs);
+    // the booth's track for a request goes to the run on air.
+    const cur = st.runs[0];
+    const run = mine?.seedSid ? st.runs.find((r) => r.sid === mine.seedSid) : !cur.endedAt && cur.sid === st.seed?.sid ? cur : null;
+    if (!run) return;
+    const forRun = Boolean(mine) || (e.source === 'request' && run.who && sameRequester(e.requestedBy, run.who));
+    if (!forRun || run.tracks.some((t) => t.id === e.sourceTrackId)) return;
+    run.tracks.push({ id: e.sourceTrackId, title: e.title || '', artist: e.artist || '' });
+  }
+
+  // Runs that have ended (another took over, or the seed was dropped): stamp them, and save the
+  // set list if Settings → Playlists says so.
+  closeRuns() {
+    const st = this.st;
+    const pl = this.cfg.playlists || {};
+    for (const r of st.runs || []) {
+      if (r.endedAt || r.sid === st.seed?.sid) continue;
+      r.endedAt = Date.now();
+      if (pl.autoSave && !r.saved && r.tracks.length >= (pl.minTracks || 1)) this.saveRun(r.sid).catch((err) => log.warn('playlist auto-save failed', { run: r.label, err: err.message }));
+    }
+  }
+
+  runs() {
+    const st = this.st;
+    return (st.runs || []).map((r) => ({ ...r, onAir: !r.endedAt && r.sid === st.seed?.sid }));
+  }
+
+  playlistName(r) {
+    const day = new Date(r.startedAt).toLocaleDateString('en-CA', { weekday: 'short', day: 'numeric', month: 'short' });
+    return [r.label, r.who, day].filter(Boolean).join(' · ');
+  }
+
+  // Save a run's set list as a new Navidrome playlist. Saving again (a run still on air that has
+  // played more since) makes a new one: an earlier save may have been edited in SUB/WAVE.
+  async saveRun(sid) {
+    const r = (this.st.runs || []).find((x) => x.sid === sid);
+    if (!r) throw Object.assign(new Error('That run isn’t in the list any more'), { status: 404 });
+    if (!r.tracks.length) throw Object.assign(new Error('Nothing has aired for that run yet'), { status: 409 });
+    const name = this.playlistName(r);
+    const id = await this.nd.createPlaylist(name, r.tracks.map((t) => t.id), { isPublic: this.cfg.playlists?.public !== false });
+    r.saved = { id, name, count: r.tracks.length, at: Date.now() };
+    this.store.record('playlist.saved', { run: r.label, name, id, tracks: r.tracks.length });
+    this.store.save();
+    log.info('playlist saved', { name, tracks: r.tracks.length });
+    return r.saved;
   }
 
   label() {
