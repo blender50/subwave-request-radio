@@ -4,10 +4,17 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-16
+
+### Changed
+- **A stand-in's run leans toward who was asked for.** Lou Reed's run, built on Bob Dylan, followed Dylan's relatives into country (Johnny Cash). WWARDJD: asked for Lou Reed with none in the crate, reach for the nearest thing to *Lou Reed*. In a run on a stand-in, a candidate's style now counts half the stand-in's sound and half the requested artist's (the tags of their other relatives you own), and being one of the requested artist's relatives adds to the score. The stand-in's own tracks and the bar to qualify are unchanged.
+
 ## [0.12.2] - 2026-12-16
 
 ### Added
 - **The requested artist, once they land.** Asked for Lou Reed (two relatives owned), the run became Bob Dylan radio while Lidarr fetched *Transformer*, and Lou Reed would never have joined it. A run built on a stand-in now checks the library every 10 minutes; when the requested artist arrives, one of their top tracks plays next, once, and the DJ says "Lou Reed just came into the stacks, so here's the one you asked for, Platter Pete."
+
+- **A stand-in's run leans toward who was asked for.** Lou Reed's run, built on Bob Dylan, followed Dylan's relatives into country (Johnny Cash). WWARDJD: asked for Lou Reed with none in the crate, reach for the nearest thing to *Lou Reed*. In a run on a stand-in, a candidate's style now counts half the stand-in's sound and half the requested artist's (the tags of their other relatives you own), and being one of the requested artist's relatives adds to the score. The stand-in's own tracks and the bar to qualify are unchanged.
 
 ### Fixed
 - **An open web UI tab after an update.** The version badge showed the new release while the page still ran the old code (missing the new "isn't in the library" note, for one). The page now reloads itself when the sidecar's version changes (checked every 10 minutes).

@@ -370,11 +370,26 @@ export class Picker {
       );
     }
 
+    // A run on a stand-in for someone else: lean toward who was asked for.
+    const leanTo = seed.leanTo ? await this.leanToward(seed.leanTo, seed.artist).catch(() => null) : null;
+    const lean = leanTo?.rel ? leanTo : null; // a failed lookup memoises as []
+    // How much of a candidate's sound is the requested artist's (rarity-weighted share of its tags).
+    const leanStyle = (c) => {
+      const tags = [...tagsOf(c)];
+      const all = tags.reduce((a, g) => a + (weights.get(g) ?? weights.default), 0);
+      const hit = tags.filter((g) => lean.tags.has(g)).reduce((a, g) => a + (weights.get(g) ?? weights.default), 0);
+      return all ? hit / all : 0;
+    };
+
     const min = this.shaping.similarMinGenre ?? 0.3;
     const out = [];
     for (const c of cands.values()) {
       c.genreScore = genreScore(c);
-      c.score = c.genreScore + c.bonus + (c.lift || 0) + (c.sources.size > 1 ? 0.05 * (c.sources.size - 1) : 0);
+      // Leaning: style counts half the stand-in's sound, half the requested artist's, and being
+      // their relative adds to the score. The bar to qualify stays the stand-in's alone.
+      const style = lean?.tags.size ? 0.5 * c.genreScore + 0.5 * leanStyle(c) : c.genreScore;
+      c.lean = lean ? +(style - c.genreScore + 0.3 * (lean.rel.get(norm(c.artist)) || 0)).toFixed(3) : 0;
+      c.score = c.genreScore + c.bonus + (c.lift || 0) + c.lean + (c.sources.size > 1 ? 0.05 * (c.sources.size - 1) : 0);
       c.accepted = c.bonus > 0 || (c.genreScore >= min && matchesPrimary(c));
       // Why, where the bar alone doesn't show it (for the web UI's similar-artists table).
       c.reason = c.bonus > 0 ? 'Deezer relative you own'
@@ -489,6 +504,22 @@ export class Picker {
   }
 
   // Similar artists (Deezer/Last.fm) that actually exist in the library.
+  // What a request for `name` (not in the library) points at: their relatives on Deezer (owned or
+  // not, by match) and the genre tags their owned relatives carry. For leaning a stand-in's run.
+  leanToward(name, standIn = null) {
+    return this.memo(`lean:${norm(name)}:${norm(standIn || '')}`, async () => {
+      const proper = await this.canonicalName(name);
+      const sims = await this.sim.similarArtists(proper, 50).catch(() => []);
+      const rel = new Map(sims.map((s) => [norm(s.name), s.match ?? 0.5]));
+      const tags = new Map();
+      // Their sound, from their other relatives: the stand-in's own tags already drive the run.
+      for (const a of (await this.libraryArtistsLike(proper, 8).catch(() => [])).filter((x) => (!x.via || x.via.includes('deezer')) && norm(x.name) !== norm(standIn || '')))
+        for (const t of await this.nd.topSongs(a.name, 15).catch(() => [])) for (const g of t.genres || []) tags.set(norm(g), (tags.get(norm(g)) || 0) + 1);
+      for (const [g, n] of tags) if (n < 2) tags.delete(g);
+      return { rel, tags };
+    });
+  }
+
   // A listener's spelling of an artist → the proper name (Deezer's), or the input if unknown.
   async canonicalName(name) {
     return (await this.sim?.canonicalName?.(name).catch(() => null)) || name;

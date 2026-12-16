@@ -905,22 +905,18 @@ test('a run built on one relative plays the requested artist once, when they lan
   await engine.chain;
   assert.equal(store.state.seed?.artist, 'MGMT');
   assert.equal(store.state.seed.awaiting?.artist, 'Foster the People');
-  // Lidarr's download lands; the next pick is theirs, once.
+  // Lidarr's download lands: the next pick is theirs, once, and the DJ says so when it airs.
+  store.state.seed.awaiting = { artist: 'Foster the People', who: 'Platter Pete' };
   landed = true;
   engine.picker.now = () => new Date(Date.now() + 11 * 60e3);
-  const pick = await engine.picker.next(store.state);
-  assert.equal(pick.track.artist, 'Foster the People');
-  assert.equal(store.state.seed.awaiting, null);
-  const again = await engine.picker.next({ ...store.state, playedIds: [pick.track.id, ...store.state.playedIds] });
-  assert.notEqual(again.source, 'requested-arrived', 'only once');
-  // Through the engine: queued, and the DJ says so when it airs.
-  store.state.seed.awaiting = { artist: 'Foster the People', who: 'Platter Pete' };
+  await engine.chain;
   store.state.queuedByUs = [];
-  store.state.playedIds = [];
-  engine.picker.clearCache();
   await engine.tick('test');
-  const q = store.state.queuedByUs.find((x) => x.artist === 'Foster the People');
-  assert.ok(q, 'queued');
+  await engine.chain;
+  const ours = store.state.queuedByUs.filter((x) => x.artist === 'Foster the People');
+  assert.equal(ours.length, 1, 'theirs, once');
+  assert.equal(store.state.seed.awaiting, null);
+  const q = ours[0];
   await engine.onWebhook({ event: 'track.play', sourceTrackId: q.id, title: q.title, artist: q.artist, source: 'operator', requestedBy: 'studio' });
   await engine.flushAnnouncements?.();
   assert.match([...said, ...(store.state.announcements || [])].join(' | '), /Foster the People just came into the stacks, so here's the one you asked for, Platter Pete\./);

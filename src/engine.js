@@ -232,6 +232,9 @@ export class Engine {
     // Built on a stand-in for an artist we don't have: if Lidarr's download lands mid-run, play
     // the one they asked for (the picker checks every 10 minutes).
     if (awaitArtist && standInFor && !describes && !seed.missing && !test) this.st.seed.awaiting = { artist: standInFor, who: studio ? null : who };
+    // WWARDJD: the run is built on a stand-in, but it was a request for someone else. Lean the
+    // picks toward the artist they asked for (their relatives, their sound), not the stand-in's.
+    if (awaitArtist && standInFor && !describes && !seed.missing) this.st.seed.leanTo = standInFor;
     this.st.share = seed.mode === 'artist' ? (adjust === 'just' ? 1 : adjust === 'more' ? step(sh.shareSteps, sh.defaultShare, +1) : adjust === 'less' ? step(sh.shareSteps, sh.defaultShare, -1) : sh.defaultShare) : null;
     this.st.topN = seed.mode === 'song' ? sh.songTopN : null;
     this.st.sinceSeed = 0;

@@ -236,3 +236,31 @@ test('missing artist: relatives first; genre fill searches the tags the relative
   const fill = await picker.next(st);
   assert.ok(['Interpol', 'Wolf Parade', 'Gang of Four'].includes(fill.track.artist), fill.track.artist);
 });
+
+test('a run on a stand-in leans toward the artist who was asked for', async () => {
+  const s = (id, artist, genres) => ({ id, artist, title: id, artistId: `a-${artist}`, album: 'x', genres });
+  // Bob Dylan radio, standing in for Lou Reed.
+  const LIB = {
+    'Bob Dylan': [s('bd1', 'Bob Dylan', ['Folk Rock']), s('bd2', 'Bob Dylan', ['Folk Rock', 'Rock'])],
+    'Johnny Cash': [s('jc1', 'Johnny Cash', ['Country', 'Folk Rock'])],
+    'Elvis Costello': [s('ec1', 'Elvis Costello', ['New Wave', 'Rock']), s('ec2', 'Elvis Costello', ['New Wave'])],
+  };
+  const navidrome = {
+    findArtist: async (n) => (LIB[n] ? { id: `a-${n}`, name: n } : null),
+    topSongs: async (n) => LIB[n] || [],
+    artistSongs: async (id) => Object.values(LIB).flat().filter((t) => t.artistId === id),
+    similarToArtist: async () => [],
+    songsByGenre: async () => [],
+    getSong: async () => null,
+    genres: async () => [['Rock', 5000], ['Folk Rock', 200], ['Country', 400], ['New Wave', 150]].map(([name, songs]) => ({ name, songs })),
+  };
+  const rel = { 'Bob Dylan': [['Johnny Cash', 0.9], ['Elvis Costello', 0.6]], 'Lou Reed': [['Bob Dylan', 0.7], ['Elvis Costello', 0.8], ['David Bowie', 0.95]] };
+  const similar = { similarArtists: async (n) => (rel[n] || []).map(([name, match]) => ({ name, match, via: ['deezer'] })) };
+  const picker = new Picker({ subwave: { similarTracks: async () => ({ results: [] }) }, navidrome, similar, shaping: { defaultShare: 0.3, artistGap: 0, similarMinGenre: 0.3 } });
+  const st = (leanTo) => ({ seed: { mode: 'artist', artist: 'Bob Dylan', artistId: 'a-Bob Dylan', leanTo }, playedIds: [], recentArtists: [], queuedByUs: [] });
+  const plain = await picker.scoreCandidates(st(undefined));
+  assert.equal(plain[0].artist, 'Johnny Cash', 'Dylan radio on its own: Cash is his closest relative');
+  picker.clearCache();
+  const leaned = await picker.scoreCandidates(st('Lou Reed'));
+  assert.equal(leaned[0].artist, 'Elvis Costello', 'standing in for Lou Reed: Costello first');
+});
