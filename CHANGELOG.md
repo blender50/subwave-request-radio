@@ -4,6 +4,13 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-16
+
+### Fixed
+- **No relatives owned, an unrelated stand-in kept.** Asked for Macklemore, with none of his Deezer relatives in the library, the run became William Shatner radio: the booth's stand-in was kept because there was no relative to judge it by. Now the stand-in is judged by sound (the requested artist's style, as Tools → Similar artists scores it): if it doesn't fit and something in the library does, it makes way and the run is built on the best fit (the Beastie Boys, say), leaning toward the requested artist and playing them once they land. Runs with no booth track (web UI, timeout) do the same instead of saying "can't find".
+- **An artist billed with someone.** "Macklemore & Ryan Lewis" (where "Thrift Shop" lives) didn't count as Macklemore: a request for him missed it, and its arrival in the library wasn't noticed. A request, and the library check for a missing or on-order artist, now count "X & Y", "X feat. Y" and "X with Y" as X. Artists are spaced apart by the act, so "Elvis Costello" and "Elvis Costello & The Attractions" don't play back to back.
+- **A Lidarr add that failed.** Lidarr timed out adding Macklemore, and he was never tried again or suggested. A failed add is now tried once more two minutes later; if that fails too, the artist goes on the Suggestions list, and a later request tries again. Adds that failed before this release count as untried.
+
 ## [0.13.0] - 2026-12-16
 
 ### Added

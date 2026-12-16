@@ -47,7 +47,7 @@ export class Librarian {
     const missing = await this.missingPeers(artist);
     const owned = await this.nd.findArtist(artist).then((a) => a && norm(a.name) === norm(artist)).catch(() => false);
     const action = owned ? this.cfg.relativesAction || 'add' : this.cfg.missingAction || 'add';
-    const next = missing.filter((p) => !this.state.attempted[norm(p.name)] && !this.state.dismissed?.[norm(p.name)]).slice(0, this.cfg.peersPerRequest);
+    const next = missing.filter((p) => !this.tried(norm(p.name)) && !this.state.dismissed?.[norm(p.name)]).slice(0, this.cfg.peersPerRequest);
     return { mode: this.cfg.mode, action, owned, addsToday: this.addsToday(), maxPerDay: this.cfg.maxPerDay, missing: missing.map((p) => p.name), wouldAdd: next.map((p) => p.name) };
   }
 
@@ -88,7 +88,7 @@ export class Librarian {
       // Dismissed artists are never added or suggested automatically, a listener's request included.
       // The operator asking for one by name (Start run) is a deliberate choice: it lifts the dismissal.
       if (wanted && origin === 'operator' && this.state.dismissed?.[norm(wanted)]) this.restore(wanted, 'asked for from the web UI');
-      const fresh = missing.filter((p) => !this.state.attempted[norm(p.name)] && !this.state.dismissed?.[norm(p.name)]);
+      const fresh = missing.filter((p) => !this.tried(norm(p.name)) && !this.state.dismissed?.[norm(p.name)]);
       if (!fresh.length) return;
 
       const requestedMissing = onOrder || fresh.some((p) => p.requested);
@@ -119,7 +119,7 @@ export class Librarian {
       }
       // The closest ones not added (no slot left, or the daily limit) become suggestions, so they
       // aren't lost.
-      const rest = fresh.filter((p) => !this.state.attempted[norm(p.name)]).slice(0, SUGGEST_PER_REQUEST);
+      const rest = fresh.filter((p) => !this.tried(norm(p.name))).slice(0, SUGGEST_PER_REQUEST);
       if (rest.length) this.suggest(rest, why);
     } catch (e) {
       log.warn('librarian failed', { artist, err: e.message });
@@ -130,7 +130,13 @@ export class Librarian {
 
   // One add, recorded in attempted (never tried twice) and adds (the daily cap counts the automatic
   // ones; `manual` adds, from the Suggestions list, don't count).
-  async addAndRecord(name, { for: forArtist = null, requested = false, manual = false, picks = null } = {}) {
+  // Tried before, and not just failed (a failed add, e.g. a Lidarr timeout, can be tried again).
+  tried(key) {
+    const a = this.state.attempted[key];
+    return Boolean(a) && a.result !== 'error';
+  }
+
+  async addAndRecord(name, { for: forArtist = null, requested = false, manual = false, picks = null, retry = false } = {}) {
     const key = norm(name);
     this.state.attempted[key] = { at: Date.now(), name, for: forArtist, requested, manual, result: 'pending' };
     this.save();
@@ -143,7 +149,17 @@ export class Librarian {
       if (this.state.suggestions) delete this.state.suggestions[key];
     }
     this.save();
-    log.info('lidarr', { artist: name, for: forArtist, ...(manual ? { manual: true } : {}), ...result });
+    log.info('lidarr', { artist: name, for: forArtist, ...(manual ? { manual: true } : {}), ...(retry ? { retry: true } : {}), ...result });
+    // Lidarr didn't answer (a timeout, say): try once more in a couple of minutes. Still failing,
+    // it goes on the Suggestions list to add by hand, and a later request can try again.
+    if (result.result === 'error' && !manual) {
+      if (!retry) {
+        setTimeout(() => this.addAndRecord(name, { for: forArtist, requested, picks, retry: true }).catch(() => {}), this.retryDelayMs ?? 120e3).unref?.();
+      } else {
+        delete this.state.attempted[key];
+        this.suggest([{ name, requested }], { for: forArtist || name });
+      }
+    }
     return result;
   }
 
@@ -154,7 +170,7 @@ export class Librarian {
     const now = Date.now();
     for (const p of list) {
       const key = norm(p.name);
-      if (this.state.attempted[key] || this.state.dismissed?.[key]) continue;
+      if (this.tried(key) || this.state.dismissed?.[key]) continue;
       const e = (s[key] ||= { name: p.name, firstAt: now, count: 0, requested: false, reasons: [] });
       e.count += 1;
       e.lastAt = now;
@@ -188,7 +204,7 @@ export class Librarian {
   async suggestions() {
     const known = this.lidarr.configured ? await this.lidarr.known().catch(() => null) : null;
     return Object.entries(this.state.suggestions || {})
-      .filter(([key]) => !known?.names.has(key) && !this.state.attempted[key] && !this.state.dismissed?.[key])
+      .filter(([key]) => !known?.names.has(key) && !this.tried(key) && !this.state.dismissed?.[key])
       .map(([key, e]) => ({ key, ...e }))
       .sort((a, b) => b.count - a.count || b.lastAt - a.lastAt);
   }

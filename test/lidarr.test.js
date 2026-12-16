@@ -276,3 +276,23 @@ test('Suggestions → Add with Popular and/or Newest: each ticked album is monit
   assert.deepEqual(one.calls.filter((c) => c[0] === 'search').map((c) => c[1]), [3], 'only the newest');
   await assert.rejects(() => one.l.addSuggested('Patty Griffin', { picks: [] }), /Tick Popular, Newest or both/);
 });
+
+test('a Lidarr add that fails (a timeout) is tried once more, then goes on the Suggestions list', async () => {
+  const { l } = lib();
+  let fails = 2;
+  l.addOne = async (name) => (fails-- > 0 ? { result: 'error', err: 'The operation was aborted due to timeout' } : { result: 'added', album: 'The Heist' });
+  l.retryDelayMs = 5;
+  await l.addAndRecord('Macklemore', { for: 'Macklemore', requested: true });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(!l.state.attempted.macklemore, 'not marked as tried, so a later request tries again');
+  assert.ok(l.state.suggestions.macklemore?.requested, 'on the Suggestions list');
+  // Once is enough when the retry works.
+  const b = lib().l;
+  let once = 1;
+  b.addOne = async () => (once-- > 0 ? { result: 'error', err: 'timeout' } : { result: 'added', album: 'x' });
+  b.retryDelayMs = 5;
+  await b.addAndRecord('Tones and I', { for: 'Macklemore' });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(b.state.attempted['tones and i'].result, 'added');
+  assert.ok(!b.state.suggestions?.['tones and i']);
+});

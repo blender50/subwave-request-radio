@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { parseIntent } from './intent.js';
 import { showMatches } from './subwave.js';
-import { norm } from './navidrome.js';
+import { norm, sameArtist } from './navidrome.js';
 import { log } from './log.js';
 import { isChristmas } from './seasonal.js';
 
@@ -797,6 +797,25 @@ export class Engine {
         await this.tick('stand-in');
         return;
       }
+      // None of their relatives on the shelves: judge the stand-in by sound instead. If it doesn't
+      // fit the requested artist's style and something in the library does (asked for Macklemore,
+      // the booth offered William Shatner; the Beastie Boys fit), build the run on that instead.
+      if (!owned.length && !p.intent?.describes && this.cfg.timing.replacePoorStandIn !== false) {
+        const proper = await this.picker.canonicalName(p.wanted);
+        const rows = await this.picker
+          .scoreCandidates({ seed: { mode: 'artist', artist: proper, artistId: null, missing: true }, playedIds: [], recentArtists: [] })
+          .catch(() => []);
+        const fit = rows.filter((c) => c.accepted && c.artistId);
+        if (fit.length && !fit.some((c) => sameArtist(item.artist, c.artist))) {
+          const best = fit[0];
+          const replaced = await this.removeStandIn(p, item);
+          this.setSeed({ mode: 'artist', artist: best.artist, artistId: best.artistId }, p.requestedBy, p.intent.adjust, { standInFor: proper, holdUntilAirs: true, placeholder: replaced ? null : item.artist, test: p.test, studio: p.studio, awaitArtist: true });
+          this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, overriddenBy: best.artist, bySound: true, replaced });
+          this.store.save();
+          await this.tick('stand-in');
+          return;
+        }
+      }
       if (owned.length && !owned.some((a) => norm(a.name) === norm(item.artist))) {
         const a = owned[0];
         const replaced = this.cfg.timing.replacePoorStandIn !== false && (await this.removeStandIn(p, item));
@@ -838,6 +857,14 @@ export class Engine {
       const artistAsk = p.intent.kind === 'artist' || p.intent.kind === 'name';
       if (artistAsk && !p.intent.describes && p.wanted && artists.length >= MISSING_RUN_MIN_RELATIVES) alt = { mode: 'artist', artist: await this.picker.canonicalName(p.wanted), artistId: null, missing: true };
       else if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
+      else if (artistAsk && !p.intent.describes && p.wanted) {
+        // No relatives on the shelves: the closest sound we have.
+        const rows = await this.picker
+          .scoreCandidates({ seed: { mode: 'artist', artist: await this.picker.canonicalName(p.wanted), artistId: null, missing: true }, playedIds: [], recentArtists: [] })
+          .catch(() => []);
+        const best = rows.find((c) => c.accepted && c.artistId);
+        if (best) alt = { mode: 'artist', artist: best.artist, artistId: best.artistId };
+      }
     }
     // Already in Lidarr, just not downloaded and scanned yet: it's on order, and the DJ can say so.
     // The proper name, for Lidarr and the library check ("Yeah Yeah Yeah's" → "Yeah Yeah Yeahs").

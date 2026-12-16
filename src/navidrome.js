@@ -34,6 +34,9 @@ export class Navidrome {
       const exact = [...seen.values()].find((a) => norm(a.name) === want);
       if (exact) return exact;
     }
+    // Only billed with someone ("Macklemore & Ryan Lewis" for Macklemore): that's them.
+    const billed = [...seen.values()].filter((a) => sameArtist(a.name, name));
+    if (billed.length) return billed.sort((x, y) => x.name.length - y.name.length)[0];
     return closest([...seen.values()], want, (a) => a.name);
   }
 
@@ -183,6 +186,19 @@ export function editDistance(a, b) {
     prev = cur;
   }
   return prev[n];
+}
+
+// The same artist under a billing: "Macklemore & Ryan Lewis", "Elvis Costello & The Attractions"
+// and "Prince feat. …" count as Macklemore, Elvis Costello and Prince.
+export function sameArtist(billed, name) {
+  const a = norm(billed), n = norm(name);
+  return Boolean(n) && (a === n || new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (and|feat|featuring|ft|with|x) `).test(a));
+}
+
+// The act without its backing band, for spacing artists apart ("Elvis Costello & The Attractions"
+// is Elvis Costello).
+export function leadArtist(s) {
+  return norm(s).replace(/ and the .*$/, '');
 }
 
 export function norm(s) {

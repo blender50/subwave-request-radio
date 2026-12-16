@@ -971,3 +971,30 @@ test('set lists: the booth track and our picks in order, station picks left out;
   assert.ok(made[1].name.startsWith('MGMT radio · sam'), made[1].name);
   assert.equal(engine.runs().length, 2, 'set lists outlive a show reset');
 });
+
+test('no relatives owned: a stand-in that does not fit the sound makes way for something that does', async () => {
+  const ctx = setup({
+    queueAhead: 2,
+    matchTimeout: 120,
+    ndOverrides: { findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : null) },
+  });
+  v136(ctx);
+  const { engine, store, said, upcoming, removedIds } = ctx;
+  engine.picker.libraryArtistsLike = async () => []; // none of Macklemore's relatives on the shelves
+  engine.picker.canonicalName = async (n) => n;
+  const real = engine.picker.scoreCandidates.bind(engine.picker);
+  // Macklemore's sound, as the library has it: MGMT fits; William Shatner doesn't.
+  engine.picker.scoreCandidates = async (st, o) => (st.seed.missing ? [{ id: 'mgmt1', artist: 'MGMT', artistId: 'a-mgmt', accepted: true, score: 1 }] : real(st, o));
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'pete', text: 'play Macklemore' });
+  upcoming.push({ subsonic_id: 'ws1', title: 'Common People', artist: 'William Shatner', requestedBy: 'pete', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed.artist, 'MGMT', 'the closest sound we own');
+  assert.equal(store.state.seed.leanTo, 'Macklemore');
+  assert.ok(removedIds.includes('ws1'), 'Shatner taken out');
+  const first = store.state.queuedByUs[0];
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: first.id, title: first.title, artist: first.artist, source: 'operator', requestedBy: 'studio' });
+  const all = [...said, ...(store.state.announcements || [])].join(' | ');
+  assert.match(all, /can't find Macklemore in the stacks, but maybe we can roll with MGMT/);
+  assert.doesNotMatch(all, /Shatner/);
+});

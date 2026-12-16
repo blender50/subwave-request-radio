@@ -59,3 +59,9 @@ test('createPlaylist sends every song id, in order, then makes it public', async
     globalThis.fetch = real;
   }
 });
+
+test('an artist only billed with someone ("Macklemore & Ryan Lewis") is found under their own name', async () => {
+  const n = nd({ 'Macklemore & Ryan Lewis': ['Thrift Shop'], 'Simon & Garfunkel': ['America'] });
+  assert.equal((await n.findArtist('Macklemore'))?.name, 'Macklemore & Ryan Lewis');
+  assert.equal(await n.findArtist('Paul Simon'), null, 'a different artist is not a billing');
+});

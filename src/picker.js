@@ -1,4 +1,4 @@
-import { norm } from './navidrome.js';
+import { norm, sameArtist, leadArtist } from './navidrome.js';
 import { log } from './log.js';
 import { libraryGenresFor } from './similar.js';
 import { isChristmas, inSeason } from './seasonal.js';
@@ -159,8 +159,8 @@ export class Picker {
     // Keep non-seed artists from bunching up. Our picks still waiting in the queue count as the most
     // recent plays: with two slots filled at once, the second pick is chosen before the first airs.
     const waiting = (st.queuedByUs || []).map((q) => q.artist).reverse();
-    const gap = [...waiting, ...st.recentArtists].slice(0, this.shaping.artistGap).map(norm);
-    if (gap.includes(a) && a !== norm(st.seed?.artist)) return false;
+    const gap = [...waiting, ...st.recentArtists].slice(0, this.shaping.artistGap).map(leadArtist);
+    if (gap.includes(leadArtist(t.artist)) && a !== norm(st.seed?.artist)) return false;
     return true;
   }
 
@@ -192,7 +192,7 @@ export class Picker {
     const found = await this.memo(`await:${norm(w.artist)}:${Math.floor(Number(this.now()) / 600e3)}`, async () => {
       const name = await this.canonicalName(w.artist);
       const a = await this.nd.findArtist(name).catch(() => null);
-      return a && (norm(a.name) === norm(name) || norm(a.name) === norm(w.artist)) ? a : null;
+      return a && (sameArtist(a.name, name) || sameArtist(a.name, w.artist)) ? a : null;
     });
     if (!found) return null;
     const top = await this.nd.topSongs(found.name, 10).catch(() => []);
@@ -212,7 +212,7 @@ export class Picker {
     if (seed.missing && !seed.artistId) {
       const found = await this.memo(`missing:${norm(seed.artist)}:${Math.floor(Number(this.now()) / 600e3)}`, async () => {
         const a = await this.nd.findArtist(seed.artist).catch(() => null);
-        return a && norm(a.name) === norm(seed.artist) ? a : null;
+        return a && sameArtist(a.name, seed.artist) ? a : null;
       });
       if (!found) return [];
       seed.artistId = found.id;
