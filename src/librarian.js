@@ -276,7 +276,7 @@ export class Librarian {
         // minute or so. Info, not a warning; it's only worth a warning if it keeps happening.
         if (r.changed) {
           a.remonitored = (a.remonitored || 0) + 1;
-          (a.remonitored > 2 ? log.warn : log.info)('lidarr: monitored again after its refresh', { artist: a.name, album: a.album, searched: r.searched, times: a.remonitored });
+          (a.remonitored > 2 ? log.warn : log.info)('lidarr: monitored again after its refresh', { artist: a.name, album: a.album, searched: r.searched, ...(r.reason ? { reason: r.reason } : {}), times: a.remonitored });
         }
         else if (now - a.at > 30 * 60e3) a.verified = true;
       } catch (e) {

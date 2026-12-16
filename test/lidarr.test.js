@@ -136,7 +136,7 @@ test('ensureMonitored: monitors artist and album, searches only when the album h
   assert.deepEqual(a.r, { changed: true, searched: true });
   assert.ok(a.log.includes('POST /command'));
   const b = await run(10);
-  assert.deepEqual(b.r, { changed: true, searched: false });
+  assert.deepEqual(b.r, { changed: true, searched: false, reason: 'has files' });
 });
 
 test('newest: one-step add (Lidarr monitors and searches its latest album); nothing for us to monitor or search', async () => {

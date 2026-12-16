@@ -94,9 +94,9 @@ export class Lidarr {
     await this.api('PUT', `/artist/${artistId}`, { ...a, monitored: true, monitorNewItems: 'none' });
     const albums = albumTitle ? await this.api('GET', `/album?artistId=${artistId}`) : [];
     const album = albums.find((x) => norm(x.title) === norm(albumTitle));
-    if (!album) return { changed: true, searched: false };
+    if (!album) return { changed: true, searched: false, reason: 'album not found' };
     await this.api('PUT', '/album/monitor', { albumIds: [album.id], monitored: true });
-    if ((album.statistics?.trackFileCount || 0) > 0) return { changed: true, searched: false };
+    if ((album.statistics?.trackFileCount || 0) > 0) return { changed: true, searched: false, reason: 'has files' };
     await this.api('POST', '/command', { name: 'AlbumSearch', albumIds: [album.id] });
     return { changed: true, searched: true };
   }

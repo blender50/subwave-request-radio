@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+- **"monitored again after its refresh" says why nothing was searched:** `reason: has files` (already downloaded) or `reason: album not found` (the album to fetch isn't under that artist in Lidarr).
+
 ## [0.12.3] - 2026-12-16
 
 ### Changed
