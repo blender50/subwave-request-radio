@@ -37,6 +37,7 @@ export const TUNABLES = [
   // Queue behaviour
   { key: 'timing.queueAhead', group: 'Queue', label: 'Tracks kept queued ahead', type: 'int', min: 1, max: 3, help: '2 matches SUB/WAVE’s pair-drain.' },
   { key: 'timing.promoteRequests', group: 'Queue', label: 'Move requests ahead of our picks', type: 'bool', help: 'Removes our unplayed picks so a request plays next.' },
+  { key: 'timing.replacePoorStandIn', group: 'Queue', label: 'Replace a poor stand-in with the closest relative', type: 'bool', help: 'When the booth answers an artist we don’t have with someone unrelated, take its track out and start the run on the closest relative we own instead. Song requests are left alone.' },
   { key: 'timing.clearOnShowEnd', group: 'Queue', label: 'Clear our picks when the show ends', type: 'bool' },
   { key: 'timing.requestMatchTimeoutS', group: 'Queue', label: 'Seconds to wait for the booth on a miss', type: 'int', min: 10, max: 600 },
   { key: 'timing.jitLeadS', group: 'Queue', label: 'Hold the next slot until this many seconds remain', type: 'int', min: 30, max: 600, help: 'Only used when moving requests ahead is off.' },

@@ -254,7 +254,7 @@ export class Engine {
       upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : `${name} is coming up next.${who && !studio ? ` That one's for ${who}.` : ''}`,
       // The booth is playing a different artist for the request than the one we're building on.
       placeholder: placeholder
-        ? { from: placeholder, text: `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up some ${seed.artist}.${credit}` }
+        ? { from: placeholder, text: `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up ${someOf(seed.artist)}.${credit}` }
         : null,
       who: studio ? null : who, // a studio pick has no booth track to match by requester
       // "Can't find" lines are checked again when they air: the librarian may have added the artist
@@ -263,7 +263,7 @@ export class Engine {
         ? {
             name: standInFor,
             text: `${standInFor} is on order and not in the stacks yet, so let's roll with ${name} for now.${credit}`,
-            placeholder: placeholder ? `${standInFor} is on order and not in the stacks yet, so here's a little ${placeholder} while I line up some ${seed.artist}.${credit}` : null,
+            placeholder: placeholder ? `${standInFor} is on order and not in the stacks yet, so here's a little ${placeholder} while I line up ${someOf(seed.artist)}.${credit}` : null,
           }
         : null,
       mode: seed.mode,
@@ -693,6 +693,20 @@ export class Engine {
     return mine.find((u) => answers(p, u)) || mine.find((u) => !others.some((o) => answers(o, u))) || null;
   }
 
+  // Take the booth's stand-in for request `p` out of the queue, if it's still waiting there.
+  async removeStandIn(p, item) {
+    const state = await this.sw.state().catch(() => null);
+    const idOf = (u) => u?.subsonic_id || u?.id || null;
+    const row = (state?.upcoming || []).find((u) => (item.qid && u.qid === item.qid) || (idOf(u) && idOf(u) === idOf(item) && sameRequester(u.requestedBy, p.requestedBy)));
+    if (!row || row.locked) {
+      log.info('could not replace the stand-in', { track: `${item.artist} – ${item.title}`, reason: row ? 'already with the mixer' : 'not in the queue (on air?)' });
+      return false;
+    }
+    const r = await this.sw.removeQueued(idOf(row), row.qid && state.queueRev ? { qid: row.qid, expectRev: state.queueRev } : {}).catch((e) => ({ removed: false, reason: e.message }));
+    log.info(r.removed ? 'replaced a poor stand-in' : 'could not replace the stand-in', { track: `${item.artist} – ${item.title}`, for: p.requestedBy, ...(r.removed ? {} : { reason: r.reason }) });
+    return Boolean(r.removed);
+  }
+
   // Booth matches for requests we couldn't resolve ourselves.
   reconcileMisses(state) {
     const st = this.st;
@@ -736,14 +750,17 @@ export class Engine {
     }
     const wantArtist = p.intent.kind === 'artist' || p.intent.kind === 'name';
     if (wantArtist && p.wanted) {
-      // The booth's stand-in can be a poor fit (it answered "Cake" with Aerosmith). If Deezer knows
-      // relatives of the requested artist that we own, and the stand-in isn't one of them, build the
-      // run on the closest relative instead. The booth's track still plays once — it can't be removed.
+      // The booth's stand-in can be a poor fit (it answered "Cake" with Aerosmith, and "PJ Harvey"
+      // with Van Morrison's "Whatever Happened to P.J. Proby", matching the name to a title). If
+      // Deezer knows relatives of the requested artist that we own, and the stand-in isn't one of
+      // them, build the run on the closest relative instead, and take the stand-in out of the queue
+      // so the run's first track answers the request. One the mixer already has plays out.
       const owned = await this.picker.libraryArtistsLike(p.wanted, 8).catch(() => []);
       if (owned.length && !owned.some((a) => norm(a.name) === norm(item.artist))) {
         const a = owned[0];
-        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: item.artist, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
-        this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, overriddenBy: a.name });
+        const replaced = this.cfg.timing.replacePoorStandIn !== false && (await this.removeStandIn(p, item));
+        this.setSeed({ mode: 'artist', artist: a.name, artistId: a.id }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: replaced ? null : item.artist, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes) });
+        this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, overriddenBy: a.name, replaced });
         this.store.save();
         await this.tick('stand-in');
         return;
@@ -924,4 +941,9 @@ function answers(p, u) {
   if (a?.mode === 'artist') return norm(u.artist) === norm(a.artist);
   if (a) return false;
   return Boolean(boothFits(p.intent, p.wanted, u));
+}
+
+// "line up some Elvis Costello", but "line up The Kills".
+function someOf(name) {
+  return /^the\s/i.test(String(name || '')) ? name : `some ${name}`;
 }

@@ -826,3 +826,26 @@ test('a run ends after RUN_MAX_MINUTES without a new request or steer (0 = never
   await engine.chain;
   assert.ok(store.state.seed, '0: never ends');
 });
+
+test('a poor stand-in still in the queue is taken out: the run on the closest relative answers the request', async () => {
+  const ctx = setup({
+    queueAhead: 2,
+    matchTimeout: 120,
+    ndOverrides: { findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : /foster/i.test(n) ? { id: 'a-ftp', name: 'Foster the People' } : null) },
+  });
+  v136(ctx);
+  const { engine, store, said, upcoming, removedIds } = ctx;
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'pete', text: 'play Empire of the Sun' });
+  // The booth answers with an unrelated artist; its row is waiting in the queue.
+  upcoming.push({ subsonic_id: 'vm1', title: 'Whatever Happened to P.J. Proby', artist: 'Van Morrison', requestedBy: 'pete', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed.artist, 'MGMT', 'the run is on the closest relative');
+  assert.ok(removedIds.includes('vm1'), 'the stand-in is gone');
+  // The run's first MGMT track airs: no "here's a little Van Morrison".
+  const first = store.state.queuedByUs[0];
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: first.id, title: first.title, artist: first.artist, source: 'operator', requestedBy: 'studio' });
+  const all = [...said, ...(store.state.announcements || [])].join(' | ');
+  assert.match(all, /can't find Empire of the Sun in the stacks, but maybe we can roll with MGMT/);
+  assert.doesNotMatch(all, /Van Morrison/);
+});

@@ -4,6 +4,12 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-16
+
+### Fixed
+- **A poor stand-in played first.** Asked for PJ Harvey (not in the library), the booth matched the name to a song title and queued Van Morrison's "Whatever Happened to P.J. Proby". The sidecar already built the run on the closest relative it owns (The Kills), but the booth's track played first. When the booth's stand-in isn't a relative of the requested artist and is still waiting in the queue, it is now taken out, and the run's first track answers the request (Settings → Queue → *Replace a poor stand-in with the closest relative*, `REPLACE_POOR_STANDIN`, on by default). A stand-in the mixer already has plays out, with the "here's a little …" line as before. Song requests are left alone.
+- **"line up some The Kills".** Names starting with "The" read "line up The Kills".
+
 ## [0.11.0] - 2026-12-15
 
 ### Added

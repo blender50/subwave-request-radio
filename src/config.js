@@ -97,6 +97,7 @@ export function loadConfig() {
       jitLeadS: num('SUCCESSOR_LEAD_S', 150),
       // When a request lands behind our own picks, remove those picks so the request plays next.
       promoteRequests: str('PROMOTE_REQUESTS', 'true') === 'true',
+      replacePoorStandIn: str('REPLACE_POOR_STANDIN', 'true') === 'true', // swap a booth stand-in that isn't a relative for the run
       // When the show ends, remove our not-yet-playing picks so they don't spill into the next show.
       clearOnShowEnd: str('CLEAR_ON_SHOW_END', 'true') === 'true',
       stationDeadlineS: num('STATION_PICK_DEADLINE_S', 120),
