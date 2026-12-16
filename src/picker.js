@@ -214,10 +214,14 @@ export class Picker {
   // on its own: a candidate must be a Deezer peer or clear the genre bar. If nothing does, we
   // return null and the caller plays more of the requested artist instead of filler.
   async similarArtist(st) {
-    const ranked = await this.memo(`cands:${st.seed.artistId}`, () => this.scoreCandidates(st));
-    for (const relaxed of [false, true]) {
+    const seed = st.seed;
+    const ranked = await this.memo(`cands:${seed.artistId || `missing:${norm(seed.artist)}`}`, () => this.scoreCandidates(st));
+    // A run for an artist we don't have yet is built from their relatives: those first, and genre
+    // fill only when no relative is free.
+    const tiers = seed.missing && !seed.artistId ? [(c) => c.bonus > 0, () => true] : [() => true];
+    for (const relaxed of [false, true]) for (const tier of tiers) {
       const ok = ranked.filter((c) =>
-        relaxed ? c.id && !st.playedIds.includes(c.id) && !this.offSeason(st, c) : this.eligible(st, c, { allowSeedArtist: false }),
+        tier(c) && (relaxed ? c.id && !st.playedIds.includes(c.id) && !this.offSeason(st, c) : this.eligible(st, c, { allowSeedArtist: false })),
       );
       if (ok.length) {
         const c = ok[Math.floor(Math.random() * Math.min(ok.length, 4))]; // variety among the best few
@@ -239,6 +243,22 @@ export class Picker {
     // relatives' — mapped onto the genre names this library uses.
     let borrowed = null;
     let groups = null; // borrowed: [{ deezer, w, libs:Set }]
+    // Deezer peers you actually own — the strongest signal.
+    const peers = await this.libraryArtistsLike(seed.artist, 15).catch(() => []);
+    const peerSongs = new Map();
+    for (const a of peers) peerSongs.set(a.name, await this.nd.topSongs(a.name, 15).catch(() => []));
+    // An artist we don't have: their sound is what their relatives on the shelves are tagged with
+    // (Deezer's broad families map onto stray tags: "Rock" → Christian Rock).
+    if (!profile.size && seed.missing) {
+      const pf = new Map();
+      for (const a of peers.filter((x) => !x.via || x.via.includes('deezer')))
+        for (const t of peerSongs.get(a.name) || []) for (const g of t.genres || []) pf.set(norm(g), (pf.get(norm(g)) || 0) + 1);
+      for (const [g, n] of pf) if (n >= 2) profile.set(g, (weights.get(g) ?? weights.default) * Math.sqrt(n));
+      if (profile.size) {
+        borrowed = 'owned';
+        log.info('genres from owned relatives', { artist: seed.artist, search: [...profile].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => weights.names.get(k) || k) });
+      }
+    }
     if (!profile.size && this.sim?.borrowedGenres) {
       const b = await this.sim.borrowedGenres(seed.artist).catch(() => ({ genres: [] }));
       const libNames = [...weights.names.values()];
@@ -291,13 +311,11 @@ export class Picker {
       cands.set(t.id, c);
     };
 
-    // Deezer peers you actually own — the strongest signal.
-    const peers = await this.libraryArtistsLike(seed.artist, 15).catch(() => []);
     for (const a of peers) {
       // A relative only ListenBrainz names (it leans popular) ranks higher but still has to clear the
       // style bar; Deezer's relatives qualify outright.
       const lbOnly = a.via && !a.via.includes('deezer');
-      for (const t of await this.nd.topSongs(a.name, 15).catch(() => [])) {
+      for (const t of peerSongs.get(a.name) || []) {
         if (!lbOnly) add(t, 'peer', 0.5 + 0.3 * (a.match ?? 0.5));
         else {
           add(t, 'peer(listenbrainz)', 0);
@@ -306,7 +324,7 @@ export class Picker {
         }
       }
     }
-    for (const t of await this.nd.similarToArtist(seed.artistId, 80).catch(() => [])) add(t, 'navidrome');
+    if (seed.artistId) for (const t of await this.nd.similarToArtist(seed.artistId, 80).catch(() => [])) add(t, 'navidrome');
     for (const t of await this.soundAlikesOfArtist(st).catch(() => [])) add(t, 'sound');
     // Library tracks in the seed's most distinctive genres.
     const top = [...profile].filter(([g]) => (weights.count.get(g) || 0) >= 5).sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -316,7 +334,7 @@ export class Picker {
       try {
         songs = await this.nd.songsByGenre(name, 150);
       } catch {}
-      for (const t of songs) add(t, borrowed ? 'genre(deezer)' : 'genre');
+      for (const t of songs) add(t, borrowed === 'owned' ? 'genre(relatives)' : borrowed ? 'genre(deezer)' : 'genre');
     }
 
     // CLAP results carry no genre tags (or file details): fill them in from Navidrome before scoring,
@@ -450,6 +468,11 @@ export class Picker {
   }
 
   // Similar artists (Deezer/Last.fm) that actually exist in the library.
+  // A listener's spelling of an artist → the proper name (Deezer's), or the input if unknown.
+  async canonicalName(name) {
+    return (await this.sim?.canonicalName?.(name).catch(() => null)) || name;
+  }
+
   async libraryArtistsLike(name, max = 10) {
     const sims = await this.sim.similarArtists(name, 50).catch(() => []);
     const found = [];

@@ -336,9 +336,11 @@ export function createUi(ctx) {
 
 // Similar-artist scoring for one artist, grouped by artist (shared with /debug/candidates).
 export async function candidateRows({ navidrome, picker, cfg }, artistName, limit = 30) {
-  const a = await navidrome.findArtist(String(artistName || '').trim());
-  if (!a) throw Object.assign(new Error('That artist isn’t in the library'), { status: 404 });
-  const fake = { seed: { mode: 'artist', artist: a.name, artistId: a.id }, playedIds: [], recentArtists: [] };
+  const typed = String(artistName || '').trim();
+  const a = await navidrome.findArtist(typed);
+  // Not in the library: show what a run for them would draw on (their relatives you own).
+  const name = a ? a.name : await picker.canonicalName(typed);
+  const fake = { seed: a ? { mode: 'artist', artist: a.name, artistId: a.id } : { mode: 'artist', artist: name, artistId: null, missing: true }, playedIds: [], recentArtists: [] };
   const all = await picker.scoreCandidates(fake, { keepRejected: true });
   const byArtist = new Map();
   for (const c of all) {
@@ -355,5 +357,6 @@ export async function candidateRows({ navidrome, picker, cfg }, artistName, limi
     .sort((x, y) => y.best - x.best)
     .slice(0, limit)
     .map((e) => ({ ...e, best: +e.best.toFixed(3), genre: +e.genre.toFixed(3), via: [...e.via].join('+') }));
-  return { artist: a.name, minGenre: cfg.shaping.similarMinGenre, rows };
+  if (!a && !rows.length) throw Object.assign(new Error('That artist isn’t in the library, and none of their relatives are'), { status: 404 });
+  return { artist: name, missing: !a, minGenre: cfg.shaping.similarMinGenre, rows };
 }

@@ -860,22 +860,26 @@ test('a request for an artist we lack becomes a set in their vein, centred on th
     },
   });
   // Relatives we own (Deezer): MGMT and Phoenix.
-  engine.picker.libraryArtistsLike = async () => [{ id: 'a-mgmt', name: 'MGMT', match: 0.9, via: 'deezer' }, { id: 'a-phx', name: 'Phoenix', match: 0.8, via: 'deezer' }];
-  engine.librarian = { onSeed: async () => {}, inLidarr: async () => true };
-  await engine.uiSeed('Foster the People');
+  engine.picker.libraryArtistsLike = async () => [{ id: 'a-mgmt', name: 'MGMT', match: 0.9, via: 'deezer' }, { id: 'a-phx', name: 'Phoenix', match: 0.8, via: 'deezer' }, { id: 'a-pp', name: 'Passion Pit', match: 0.7, via: 'deezer' }];
+  // The listener misspells them; Deezer knows the proper name.
+  engine.picker.canonicalName = async (n) => (/foster/i.test(n) ? 'Foster the People' : n);
+  const ordered = [];
+  engine.librarian = { onSeed: async (name) => ordered.push(name), inLidarr: async (n) => n === 'Foster the People' };
+  await engine.uiSeed("Foster the People's");
   await engine.chain;
   const seed = store.state.seed;
   assert.deepEqual([seed.mode, seed.artist, seed.missing], ['artist', 'Foster the People', true], 'centred on the requested artist');
   assert.equal(engine.label(), 'Foster the People radio');
   assert.ok(store.state.queuedByUs.length >= 1);
-  assert.ok(store.state.queuedByUs.every((q) => ['MGMT', 'Phoenix'].includes(q.artist)), 'picks from their relatives');
+  assert.ok(store.state.queuedByUs.every((q) => ['MGMT', 'Phoenix', 'Passion Pit'].includes(q.artist)), 'picks from their relatives');
+  assert.deepEqual(ordered, ['Foster the People'], 'Lidarr gets the proper name');
   // The run's first pick airs: the DJ says what it is.
   const first = store.state.queuedByUs[0];
   await engine.onWebhook({ event: 'track.play', sourceTrackId: first.id, title: first.title, artist: first.artist, source: 'operator', requestedBy: 'studio' });
   // Lidarr has them (on order): the line says so, and offers a set in their vein.
   const heard = [...said, ...(store.state.announcements || [])].join(' | ');
   assert.match(heard, /Foster the People is on order and not in the stacks yet, so here's a set in that vein/);
-  assert.doesNotMatch(heard, /roll with|line up/);
+  assert.doesNotMatch(heard, /roll with|line up|'s's|People's/);
   // Lidarr's download lands: the next picks include them, starting with one of theirs.
   landed = true;
   engine.picker.now = () => new Date(Date.now() + 11 * 60e3); // past the 10-minute check

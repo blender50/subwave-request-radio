@@ -4,6 +4,19 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-16
+
+### Fixed
+- **A missing artist under the listener's spelling.** "Play Yeah Yeah Yeah's" ran as "Yeah Yeah Yeah's radio": Lidarr couldn't find the band, and the library check would never have matched them. The run now takes the proper name from Deezer (Yeah Yeah Yeahs) for the label, the DJ, Lidarr and the library check.
+- **"A set in Yeah Yeah Yeah's's vein".** The DJ now says "A set in the vein of the …".
+- **Genre fill ahead of relatives.** The set opened with The Avett Brothers (genre fill) rather than one of the band's relatives. In a missing-artist run, relatives you own now come first; genre fill only when none is free.
+- **Odd genre fill.** Deezer's broad families ("Rock", "Electro") mapped onto stray library tags (Christian Rock, Ambient House). For a missing artist, the fill now searches the tags their owned relatives carry.
+- **Tools → Similar artists** works for artists not in the library: it shows the relatives a run for them would draw on.
+- Two runs for different missing artists could share one candidate list.
+
+### Changed
+- A set in a missing artist's vein needs at least three relatives you own (was two); with fewer, the run is built on the closest one.
+
 ## [0.12.0] - 2026-12-16
 
 ### Added

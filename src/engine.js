@@ -6,7 +6,7 @@ import { log } from './log.js';
 import { isChristmas } from './seasonal.js';
 
 // Relatives we must own before a request for a missing artist becomes a set in their vein.
-const MISSING_RUN_MIN_RELATIVES = 2;
+const MISSING_RUN_MIN_RELATIVES = 3;
 
 const MAX_PLAYED = 500;
 
@@ -258,7 +258,7 @@ export class Engine {
     // track can only join the queue behind what's already lined up, so wait until it actually airs.
     this.st.heldAnnouncement = {
       text,
-      upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : seed.missing ? `A set in ${seed.artist}'s vein is coming up next.` : `${name} is coming up next.${who && !studio ? ` That one's for ${who}.` : ''}`,
+      upNext: placeholder ? `Got your request${who ? `, ${who}` : ''}. Coming right up.` : seed.missing ? `A set in the vein of ${seed.artist} is coming up next.` : `${name} is coming up next.${who && !studio ? ` That one's for ${who}.` : ''}`,
       // The booth is playing a different artist for the request than the one we're building on.
       placeholder: placeholder
         ? { from: placeholder, text: seed.missing ? vein(onOrder, placeholder) : `I can't find ${standInFor} in the stacks, so here's a little ${placeholder} while I line up ${someOf(seed.artist)}.${credit}` }
@@ -771,7 +771,8 @@ export class Engine {
       if (owned.length >= MISSING_RUN_MIN_RELATIVES && !p.intent?.describes) {
         const fits = owned.some((a) => norm(a.name) === norm(item.artist));
         const replaced = !fits && this.cfg.timing.replacePoorStandIn !== false && (await this.removeStandIn(p, item));
-        this.setSeed({ mode: 'artist', artist: p.wanted, artistId: null, missing: true }, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, holdUntilAirs: true, placeholder: replaced ? null : item.artist, test: p.test, studio: p.studio });
+        const proper = await this.picker.canonicalName(p.wanted); // "Yeah Yeah Yeah's" → "Yeah Yeah Yeahs"
+        this.setSeed({ mode: 'artist', artist: proper, artistId: null, missing: true }, p.requestedBy, p.intent.adjust, { standInFor: proper, holdUntilAirs: true, placeholder: replaced ? null : item.artist, test: p.test, studio: p.studio });
         this.store.record('request.stand-in', { text: p.text, wanted: p.wanted, standIn: item, missingRun: true, replaced });
         this.store.save();
         await this.tick('stand-in');
@@ -816,13 +817,15 @@ export class Engine {
     if (!alt) {
       const artists = await this.picker.libraryArtistsLike(p.intent.artist || lookup, 8).catch(() => []);
       const artistAsk = p.intent.kind === 'artist' || p.intent.kind === 'name';
-      if (artistAsk && !p.intent.describes && p.wanted && artists.length >= MISSING_RUN_MIN_RELATIVES) alt = { mode: 'artist', artist: p.wanted, artistId: null, missing: true };
+      if (artistAsk && !p.intent.describes && p.wanted && artists.length >= MISSING_RUN_MIN_RELATIVES) alt = { mode: 'artist', artist: await this.picker.canonicalName(p.wanted), artistId: null, missing: true };
       else if (artists[0]) alt = { mode: 'artist', artist: artists[0].name, artistId: artists[0].id };
     }
     // Already in Lidarr, just not downloaded and scanned yet: it's on order, and the DJ can say so.
-    const onOrder = Boolean(p.wanted && !p.intent?.describes && (await this.librarian?.inLidarr(p.wanted).catch(() => false)));
+    // The proper name, for Lidarr and the library check ("Yeah Yeah Yeah's" → "Yeah Yeah Yeahs").
+    const named = alt?.missing ? alt.artist : p.wanted;
+    const onOrder = Boolean(named && !p.intent?.describes && (await this.librarian?.inLidarr(named).catch(() => false)));
     if (alt) {
-      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: p.wanted, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes), onOrder });
+      this.setSeed(alt, p.requestedBy, p.intent.adjust, { standInFor: named, test: p.test, studio: p.studio, describes: Boolean(p.intent?.describes), onOrder });
     } else {
       this.announce(onOrder
         ? `${p.wanted} is on order and not in the stacks yet, and there's nothing like it on the shelves, so we'll stay where we are for now. Keep the requests coming.`

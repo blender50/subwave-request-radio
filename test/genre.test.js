@@ -189,3 +189,50 @@ test('Christmas only when asked: kept out of other runs even in the season; a Ch
   assert.equal(mk({ christmasOnlyWhenAsked: true }).offSeason(costello, santa), true, 'only when asked: kept out');
   assert.equal(mk({ christmasOnlyWhenAsked: true }).offSeason({ seed: { mode: 'genre', genre: 'christmas', christmas: true } }, santa), false, 'a Christmas run plays it');
 });
+
+// ---------- a run for an artist we don't have ----------
+
+test('missing artist: relatives first; genre fill searches the tags the relatives carry, not Deezer families', async () => {
+  const s = (id, artist, genres) => ({ id, artist, title: id, artistId: `a-${artist}`, album: 'x', genres });
+  const REL = {
+    'Arcade Fire': [s('af1', 'Arcade Fire', ['Indie Rock']), s('af2', 'Arcade Fire', ['Indie Rock'])],
+    Liars: [s('li1', 'Liars', ['Indie Rock', 'Post-Punk']), s('li2', 'Liars', ['Post-Punk'])],
+    'The Kills': [s('k1', 'The Kills', ['Indie Rock']), s('k2', 'The Kills', ['Garage Rock'])],
+  };
+  const byGenre = {
+    'Indie Rock': [s('ir1', 'Interpol', ['Indie Rock']), s('ir2', 'Wolf Parade', ['Indie Rock'])],
+    'Post-Punk': [s('pp1', 'Gang of Four', ['Post-Punk'])],
+    'Christian Rock': [s('cr1', 'Some Worship Band', ['Christian Rock'])],
+    'Alternative Folk': [s('fo1', 'The Avett Brothers', ['Alternative Folk'])],
+  };
+  const searched = [];
+  const navidrome = {
+    findArtist: async (n) => (REL[n] ? { id: `a-${n}`, name: n } : null),
+    topSongs: async (n) => REL[n] || [],
+    artistSongs: async () => [],
+    similarToArtist: async () => [],
+    songsByGenre: async (g) => (searched.push(g), byGenre[g] || []),
+    getSong: async () => null,
+    genres: async () => [['Rock', 5000], ['Indie Rock', 300], ['Post-Punk', 60], ['Garage Rock', 40], ['Christian Rock', 20], ['Alternative Folk', 25]].map(([name, songs]) => ({ name, songs })),
+  };
+  const similar = {
+    similarArtists: async () => Object.keys(REL).map((name, i) => ({ name, match: 0.9 - i * 0.1 })),
+    borrowedGenres: async () => ({ from: 'artist', genres: [{ name: 'Alternative', n: 6 }, { name: 'Rock', n: 4 }] }),
+  };
+  const picker = new Picker({ subwave: { similarTracks: async () => ({ results: [] }) }, navidrome, similar, shaping: { defaultShare: 0.3, artistGap: 0, similarMinGenre: 0.3 } });
+  const st = { seed: { mode: 'artist', artist: 'Yeah Yeah Yeahs', artistId: null, missing: true }, playedIds: [], recentArtists: [], queuedByUs: [], picks: { total: 0, seed: 0 } };
+  const rel = new Set(Object.keys(REL));
+  const artists = [];
+  for (let i = 0; i < 6; i++) {
+    const p = await picker.next(st);
+    artists.push(p.track.artist);
+    st.playedIds.push(p.track.id);
+    st.picks.total += 1;
+  }
+  assert.ok(artists.every((a) => rel.has(a)), `six relatives' tracks before any fill: ${artists}`);
+  assert.ok(!searched.includes('Christian Rock') && !searched.includes('Alternative Folk'), `searched ${searched}`);
+  assert.ok(searched.includes('Indie Rock'));
+  // Relatives used up: genre fill, from the relatives' own tags.
+  const fill = await picker.next(st);
+  assert.ok(['Interpol', 'Wolf Parade', 'Gang of Four'].includes(fill.track.artist), fill.track.artist);
+});

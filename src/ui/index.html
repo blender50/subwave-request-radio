@@ -889,7 +889,7 @@ $('#cand-form').addEventListener('submit', async (e) => {
   $('#cand-out').innerHTML = '<div class="empty">Scoring… this can take a few seconds.</div>';
   try {
     const r = await api('/candidates?artist=' + encodeURIComponent(a));
-    $('#cand-out').innerHTML = `<p class="muted">Similar artists for <b>${esc(r.artist)}</b>. A non-peer needs a style match of at least <b class="mono">${r.minGenre}</b> (red mark). Peers (close relatives on Deezer that you own) always qualify.</p>
+    $('#cand-out').innerHTML = `<p class="muted">Similar artists for <b>${esc(r.artist)}</b>.${r.missing ? ` ${esc(r.artist)} isn’t in the library: a request would play a set from these, relatives first, until they land.` : ''} A non-peer needs a style match of at least <b class="mono">${r.minGenre}</b> (red mark). Peers (close relatives on Deezer that you own) always qualify.</p>
       <table><thead><tr><th></th><th>Artist</th><th>Style match</th><th>Score</th><th>Found by</th></tr></thead><tbody>
       ${r.rows.map((x) => `<tr><td class="${x.accepted ? 'ok' : 'no'}">${x.accepted ? '✓' : '✗'}</td><td>${esc(x.artist)}${x.reason ? `<div class="hint">${esc(x.reason)}</div>` : ''}</td>
         <td><span class="mono">${x.genre.toFixed(2)}</span><div class="bar"><i style="width:${Math.min(100, x.genre * 100)}%"></i><b style="left:${Math.min(100, r.minGenre * 100)}%"></b></div></td>
