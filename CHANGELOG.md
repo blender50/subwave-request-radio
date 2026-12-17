@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-16
+
+### Fixed
+- **A late answer dropped by the next request.** Eminem landed and "Without Me" was queued for Platter Pete's earlier request; then he asked for "Can't Hold Us", and clearing the old run's picks took "Without Me" out too (with its "just came into the stacks" line). A track queued because a requested artist arrived is now a request answer, not filler: it keeps its place when a newer request, or a run started from the web UI, clears the old run. The show ending, or Clear on the Live page, still clears it.
+
 ## [0.13.3] - 2026-12-16
 
 ### Fixed

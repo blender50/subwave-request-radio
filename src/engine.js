@@ -159,7 +159,7 @@ export class Engine {
         // song, and "we're on X radio" waits until X is actually on air.
         const fromUi = e.origin === 'ui';
         if (fromUi && this.cfg.timing.promoteRequests !== false) {
-          await this.clearOurPicks('new run from the web UI');
+          await this.clearOurPicks('new run from the web UI', { keepAnswers: true });
           await this.dropStationPicks('new run from the web UI');
         }
         this.setSeed(hit, who, intent.adjust, { holdUntilAirs: !e.simulated || fromUi, test: pending.test, studio: fromUi });
@@ -531,7 +531,9 @@ export class Engine {
         this.announce(`That's the whole ${st.seed.artist} collection. Let's ease out with some similar stuff.`);
       }
       await this.sw.queueTrack(pick.track);
-      st.queuedByUs.push({ id: pick.track.id, title: pick.track.title, artist: pick.track.artist, at: Date.now(), seedSid: st.seed?.sid });
+      // A late answer to an earlier request (the artist landed) is a request, not filler: it keeps
+      // its place when a newer request or run clears the old run's picks.
+      st.queuedByUs.push({ id: pick.track.id, title: pick.track.title, artist: pick.track.artist, at: Date.now(), seedSid: st.seed?.sid, ...(pick.arrivedFor ? { keep: true } : {}) });
       st.picks = st.picks || { total: 0, seed: 0 };
       st.picks.total += 1;
       if (norm(pick.track.artist) === norm(st.seed?.artist)) st.picks.seed += 1;
@@ -563,9 +565,10 @@ export class Engine {
   // Remove every pick of ours that hasn't started playing (409s — already playing — are left alone).
   // Each one goes by its own queue row (qid + the queue's revision, SUB/WAVE 1.36+), so a listener's
   // request for the same track, or a track you queued by hand, is never the row that goes.
-  async clearOurPicks(why) {
+  async clearOurPicks(why, { keepAnswers = false } = {}) {
     let state = await this.sw.state().catch(() => null);
-    for (const q of [...this.st.queuedByUs]) {
+    const kept = keepAnswers ? this.st.queuedByUs.filter((q) => q.keep) : [];
+    for (const q of this.st.queuedByUs.filter((x) => !kept.includes(x))) {
       let r = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         const row = state && ourRow(state, q);
@@ -579,7 +582,7 @@ export class Engine {
       if (r.removed) log.info('removed our pick', { why, track: `${q.artist} – ${q.title}` });
       else log.info('could not remove our pick', { why, track: `${q.artist} – ${q.title}`, reason: r.reason || 'not in the queue' });
     }
-    this.st.queuedByUs = [];
+    this.st.queuedByUs = kept;
   }
 
   // The station's own automatic picks still waiting (the previous show's, or the picker's between
@@ -639,7 +642,7 @@ export class Engine {
       const req = upcoming[at];
       // The request started (or will start) a run: what it jumps is the old programme.
       const seeded = p.state === 'hit' && Boolean(st.seed);
-      const dropping = seeded ? ahead.filter((u) => isStationPick(u) || st.queuedByUs.some((q) => q.id === idOf(u) && q.seedSid !== st.seed.sid)) : [];
+      const dropping = seeded ? ahead.filter((u) => isStationPick(u) || st.queuedByUs.some((q) => q.id === idOf(u) && q.seedSid !== st.seed.sid && !q.keep)) : [];
 
       if (req.qid && rev && this.sw.moveQueued && !this.moveUnsupported) {
         let r = null;
@@ -675,7 +678,8 @@ export class Engine {
 
       // No move: take out what's ahead of the request (ours always; the station's only when the
       // request starts a run, because then nothing of theirs belongs after it anyway).
-      for (const u of ahead.filter((x) => isOurs(x) || dropping.includes(x))) {
+      const kept = (x) => st.queuedByUs.some((q) => q.keep && (q.id === idOf(x) || sameTrack(q, x)));
+      for (const u of ahead.filter((x) => (isOurs(x) && !kept(x)) || dropping.includes(x))) {
         const id = idOf(u) || st.queuedByUs.find((q) => sameTrack(q, u))?.id;
         if (!id) continue;
         const r = await this.sw.removeQueued(id, u.qid && rev ? { qid: u.qid } : {}).catch((e) => ({ removed: false, reason: e.message }));

@@ -917,6 +917,7 @@ test('a run built on one relative plays the requested artist once, when they lan
   assert.equal(ours.length, 1, 'theirs, once');
   assert.equal(store.state.seed.awaiting, null);
   const q = ours[0];
+  assert.equal(store.state.queuedByUs.find((x) => x.id === q.id)?.keep, true, 'marked as a request answer');
   await engine.onWebhook({ event: 'track.play', sourceTrackId: q.id, title: q.title, artist: q.artist, source: 'operator', requestedBy: 'studio' });
   await engine.flushAnnouncements?.();
   assert.match([...said, ...(store.state.announcements || [])].join(' | '), /Foster the People just came into the stacks, so here's the one you asked for, Platter Pete\./);
@@ -1020,4 +1021,24 @@ test('a missed artist goes by their own spelling ("eminem" → "Eminem"), not a 
   const all = [...said, ...(store.state.announcements || [])].join(' | ');
   assert.match(all, /can't find Eminem in the stacks/);
   assert.doesNotMatch(all, /eminem/);
+});
+
+test('a late answer to an earlier request keeps its place when a newer request clears the old run', async () => {
+  const ctx = setup({ queueAhead: 2, matchTimeout: 120 });
+  v136(ctx);
+  const { engine, store, upcoming, booth, removedIds } = ctx;
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'pete', text: 'play Foster the People' });
+  await engine.poll();
+  // The first of the run's two picks is the earlier request's artist, just landed (Eminem's "Without Me").
+  const answer = store.state.queuedByUs[0];
+  answer.keep = true;
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'pete', text: 'play MGMT' });
+  booth.push({ subsonic_id: 'mgmtX', title: 'Kids', artist: 'MGMT', requestedBy: 'pete', source: 'request' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(upcoming[0].title, 'Kids', 'the new request plays next');
+  assert.ok(!removedIds.includes(answer.id), 'the late answer stays');
+  assert.ok(upcoming.some((u) => u.subsonic_id === answer.id));
+  assert.equal(removedIds.length, 1, 'the other old pick made way');
+  assert.ok(store.state.queuedByUs.some((q) => q.id === answer.id && q.keep));
 });
