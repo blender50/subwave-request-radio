@@ -39,11 +39,12 @@ export async function sendMail(cfg, { to, subject, text, html }) {
       await cmd(Buffer.from(cfg.user).toString('base64'), 334);
       await cmd(Buffer.from(cfg.pass || '').toString('base64'), 235);
     }
-    const from = cfg.from || cfg.user;
-    await cmd(`MAIL FROM:<${addr(from)}>`, 250);
-    for (const r of [].concat(to)) await cmd(`RCPT TO:<${addr(r)}>`, 250);
+    const from = parseAddress(cfg.from || cfg.user, 'Report: from');
+    const rcpts = [].concat(to).map((r) => parseAddress(r, 'Report: send to'));
+    await cmd(`MAIL FROM:<${from.email}>`, 250);
+    for (const r of rcpts) await cmd(`RCPT TO:<${r.email}>`, 250);
     await cmd('DATA', 354);
-    sock.write(message({ from, to: [].concat(to).join(', '), subject, text, html }) + '\r\n.\r\n');
+    sock.write(message({ from: header(from), to: rcpts.map(header).join(', '), subject, text, html }) + '\r\n.\r\n');
     await expect(250);
     sock.write('QUIT\r\n');
   } finally {
@@ -51,7 +52,24 @@ export async function sendMail(cfg, { to, subject, text, html }) {
   }
 }
 
-const addr = (s) => (String(s).match(/<([^>]+)>/)?.[1] || String(s)).trim();
+// "Request Radio <radio@example.com>", or the same without the angle brackets ("Request Radio
+// radio@example.com": Unraid's template page hides <…> in its hints), or a bare address.
+export function parseAddress(s, field = 'address') {
+  const raw = String(s || '').trim();
+  const bracketed = raw.match(/^(.*)<\s*([^<>\s]+@[^<>\s]+)\s*>\s*$/);
+  const bare = !bracketed && raw.match(/^(.*?)\s*([^\s<>"']+@[^\s<>"']+)\s*$/);
+  const m = bracketed || bare;
+  if (!m) throw new Error(`${field} has no email address: “${raw}”`);
+  const name = m[1].trim().replace(/^"(.*)"$/, '$1').trim();
+  return { name, email: m[2] };
+}
+
+// For the From/To headers: the name quoted (and encoded if it isn't plain ASCII).
+function header({ name, email }) {
+  if (!name) return email;
+  const shown = /^[\x20-\x7e]*$/.test(name) ? `"${name.replace(/["\\]/g, '\\$&')}"` : `=?UTF-8?B?${Buffer.from(name, 'utf8').toString('base64')}?=`;
+  return `${shown} <${email}>`;
+}
 
 function message({ from, to, subject, text, html }) {
   const b = 'b_' + randomBytes(8).toString('hex');

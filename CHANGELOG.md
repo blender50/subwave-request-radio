@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.7] - 2026-12-17
+
+### Fixed
+- **Daily report: "501 5.1.7 Bad sender address syntax".** With *Report: from* set to `Request Radio steve@…` (no angle brackets), the whole string went to the mail server as the sender address. Unraid's template page hides `<…>` in a hint, so its example ("Request Radio <radio@example.com>") showed without them. The sender and recipients are now read with or without the brackets (or as a bare address), the From/To headers are written properly, and a value with no address at all is reported as such. The template's hint now shows the brackets.
+
 ### Docs
 - **docs/subwave-issue-piper-phoneme-map.md:** filed as [SUB/WAVE #2623](https://github.com/perminder-klair/subwave/issues/2623). SUB/WAVE's bundled Piper (2023 binary) fails on the default voice's current phoneme map ("aɪ is not a single codepoint"), so Piper, the default engine and Kokoro's fallback, can't speak lines with that vowel.
 
