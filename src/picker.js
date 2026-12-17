@@ -167,6 +167,13 @@ export class Picker {
     if (this.unfit(st, t)) return false;
     const a = norm(t.artist);
     if (!allowSeedArtist && st.seed && a === norm(st.seed.artist)) return false;
+    // One track per compilation per run: a soundtrack's album-wide tags ("Swordfish": Electronic,
+    // Trance, Hip Hop…) make all its tracks score alike, and genre fill kept going back to it.
+    const dir = albumDir(t);
+    if (dir && !sameArtist(t.artist, st.seed?.artist || '')) {
+      const by = st.fillDirs?.[dir];
+      if (by && by !== leadArtist(t.artist)) return false;
+    }
     // Keep non-seed artists from bunching up. Our picks still waiting in the queue count as the most
     // recent plays: with two slots filled at once, the second pick is chosen before the first airs.
     const waiting = (st.queuedByUs || []).map((q) => q.artist).reverse();
@@ -546,6 +553,13 @@ export class Picker {
     }
     return found;
   }
+}
+
+// The folder a track's file is in: its album, as the library holds it ("Paul Oakenfold/Swordfish").
+export function albumDir(t) {
+  const p = String(t?.path || '');
+  const i = p.lastIndexOf('/');
+  return i > 0 ? p.slice(0, i).toLowerCase() : null;
 }
 
 // Not a song to play on its own: a skit or interlude, or an "(intro)"/"(outro)" cut. A song simply

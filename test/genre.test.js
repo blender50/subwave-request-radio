@@ -287,3 +287,13 @@ test('no intros, skits or interludes; other artists’ tracks between 90 s and t
   picker.shaping.skipFiller = false;
   assert.ok(picker.eligible(st, t('Apollo 440', 200, 'Electro Glide (intro)')), 'skipping filler can be turned off');
 });
+
+test('one track per compilation per run; an artist’s own album is not held to it', async () => {
+  const picker = new Picker({ subwave: {}, navidrome: {}, similar: {}, shaping: { maxFillMinutes: 10, artistGap: 0 } });
+  const st = { seed: { mode: 'artist', artist: 'Apollo 440' }, playedIds: [], recentArtists: [], queuedByUs: [], fillDirs: { 'paul oakenfold/swordfish': 'lemon jelly' } };
+  const t = (id, artist, path) => ({ id, artist, title: id, duration: 300, path });
+  assert.ok(!picker.eligible(st, t('jj', 'Jan Johnston', 'Paul Oakenfold/Swordfish/01-03 - Unafraid.flac')), 'another cut from the soundtrack');
+  assert.ok(picker.eligible(st, t('lj2', 'Lemon Jelly', 'Paul Oakenfold/Swordfish/01-09 - Other.flac')), 'the same artist again is the artist gap’s business');
+  assert.ok(picker.eligible(st, t('orb', 'The Orb', 'The Orb/Live 93/01.flac')));
+  assert.ok(picker.eligible(st, t('a440', 'Apollo 440', 'Paul Oakenfold/Swordfish/01-11 - x.flac')), 'the requested artist is never held back');
+});

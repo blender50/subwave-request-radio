@@ -4,6 +4,12 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-16
+
+### Fixed
+- **The listener's spelling, reused.** "play eminem" went to the DJ ("I can't find eminem in the stacks"), the Suggestions list and Lidarr as "eminem". A missed artist now goes by their own spelling from Deezer ("Eminem"; "Yeah Yeah Yeah's" → Yeah Yeah Yeahs). Only the same name spelled differently is replaced (case, spacing, punctuation, a letter or two), never a different name.
+- **Four tracks from one soundtrack.** Paul Oakenfold's *Swordfish* tags every track Electronic, Breaks, Trance, Hip Hop…, so its tracks all scored alike and genre fill kept returning to it (Lemon Jelly, Patient Saints, Jan Johnston, the John Travolta intro). Other artists' picks now take one track per album (folder) per run; the requested artist's own albums, and a relative's own album, aren't held to it.
+
 ## [0.13.2] - 2026-12-16
 
 ### Fixed

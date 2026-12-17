@@ -998,3 +998,26 @@ test('no relatives owned: a stand-in that does not fit the sound makes way for s
   assert.match(all, /can't find Macklemore in the stacks, but maybe we can roll with MGMT/);
   assert.doesNotMatch(all, /Shatner/);
 });
+
+test('a missed artist goes by their own spelling ("eminem" → "Eminem"), not a different name', async () => {
+  const { sameSpelling } = await import('../src/engine.js');
+  assert.ok(sameSpelling('eminem', 'Eminem'));
+  assert.ok(sameSpelling("Yeah Yeah Yeah's", 'Yeah Yeah Yeahs'));
+  assert.ok(sameSpelling('Macklemoore', 'Macklemore'));
+  assert.ok(!sameSpelling('Holiday', 'Billie Holiday'));
+  assert.ok(!sameSpelling('eminem', 'Kendrick Lamar'));
+  const { engine, store, said } = setup({ ndOverrides: { findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : null), findSong: async () => null } });
+  engine.picker.canonicalName = async (n) => (/eminem/i.test(n) ? 'Eminem' : n);
+  engine.picker.libraryArtistsLike = async () => [{ id: 'a-mgmt', name: 'MGMT', match: 0.9, via: 'deezer' }];
+  const asked = [];
+  engine.librarian = { onSeed: async (name) => asked.push(name), inLidarr: async () => false };
+  await engine.uiSeed('eminem');
+  await engine.chain;
+  assert.equal(store.state.seed.artist, 'MGMT');
+  assert.deepEqual(asked, ['Eminem'], 'Lidarr and Suggestions get "Eminem"');
+  const first = store.state.queuedByUs[0];
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: first.id, title: first.title, artist: first.artist, source: 'operator', requestedBy: 'studio' });
+  const all = [...said, ...(store.state.announcements || [])].join(' | ');
+  assert.match(all, /can't find Eminem in the stacks/);
+  assert.doesNotMatch(all, /eminem/);
+});

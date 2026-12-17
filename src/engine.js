@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { parseIntent } from './intent.js';
 import { showMatches } from './subwave.js';
-import { norm, sameArtist } from './navidrome.js';
+import { norm, sameArtist, editDistance, leadArtist } from './navidrome.js';
+import { albumDir } from './picker.js';
 import { log } from './log.js';
 import { isChristmas } from './seasonal.js';
 
@@ -170,13 +171,16 @@ export class Engine {
         }
       } else {
         pending.wanted = intent.artist || intent.name || intent.title;
+        // The listener's spelling ("eminem") → the artist's own ("Eminem"), for the DJ, Lidarr and
+        // the Suggestions list. Looked up while the booth works; a different name is left alone.
+        const spelled = intent.kind === 'artist' || intent.kind === 'name' ? this.properSpelling(pending) : Promise.resolve();
         if (pending.viaBooth) {
           pending.state = 'miss-waiting'; // give the booth REQUEST_MATCH_TIMEOUT_S to find a stand-in
         } else {
           // A run from the web UI (or a test request) never reaches the booth: no stand-in is coming,
           // so go straight to the nearest thing we own instead of waiting it out.
           pending.state = 'fallback';
-          this.run('fallback', () => this.fallbackMiss(pending));
+          this.run('fallback', async () => (await spelled, this.fallbackMiss(pending)));
         }
       }
     }
@@ -240,6 +244,7 @@ export class Engine {
     this.st.topN = seed.mode === 'song' ? sh.songTopN : null;
     this.st.sinceSeed = 0;
     this.st.picks = { total: 0, seed: 0 }; // what WE have picked for this seed (drives the share)
+    if (announce) this.st.fillDirs = {}; // a new run (not "more like this") starts with every album open
     this.picker.clearCache();
     log.info('seed', { seed: this.st.seed, share: this.st.share });
     this.startRun({ who: studio ? null : who, carryOn: !announce });
@@ -532,6 +537,9 @@ export class Engine {
       if (norm(pick.track.artist) === norm(st.seed?.artist)) st.picks.seed += 1;
       if (pick.source === 'seed-artist-only') st.picks.seedOnly = (st.picks.seedOnly || 0) + 1;
       st.playedIds = [pick.track.id, ...st.playedIds].slice(0, MAX_PLAYED); // reserve it
+      // Albums other artists' picks came from, this run (see Picker.eligible: one per compilation).
+      const dir = albumDir(pick.track);
+      if (dir && norm(pick.track.artist) !== norm(st.seed?.artist)) (st.fillDirs ||= {})[dir] ||= leadArtist(pick.track.artist);
       if (pick.arrivedFor) {
         const { artist, who } = pick.arrivedFor;
         st.arrivalLine = { id: pick.track.id, text: `${artist} just came into the stacks, so here's the one you asked for${who ? `, ${who}` : ''}.` };
@@ -838,6 +846,15 @@ export class Engine {
     await this.tick('stand-in');
   }
 
+  async properSpelling(p) {
+    const typed = p.wanted;
+    const proper = await this.picker.canonicalName(typed).catch(() => typed);
+    if (proper && proper !== typed && sameSpelling(proper, typed) && p.wanted === typed) {
+      p.wanted = proper;
+      log.info('request spelled', { typed, as: proper });
+    }
+  }
+
   // The booth found nothing: find the nearest thing we do have (Deezer/Last.fm).
   async fallbackMiss(p) {
     const lookup = p.intent.artist || p.intent.name || p.intent.title;
@@ -1031,6 +1048,15 @@ const PROMPTS_OPEN = [
 export function requestPrompt(label, n) {
   const set = label ? PROMPTS_ON : PROMPTS_OPEN;
   return set[(n - 1) % set.length](label);
+}
+
+// The same name, spelled differently: case, spacing, punctuation, or a letter or two
+// ("eminem"/"Eminem", "Yeah Yeah Yeah's"/"Yeah Yeah Yeahs"), not a different name.
+export function sameSpelling(a, b) {
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (x === y || x.replace(/ /g, '') === y.replace(/ /g, '')) return true;
+  return editDistance(x, y) <= Math.max(1, Math.floor(Math.min(x.length, y.length) / 6));
 }
 
 function sameRequester(a, b) {
