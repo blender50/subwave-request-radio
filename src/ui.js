@@ -170,11 +170,14 @@ export function createUi(ctx) {
         return json(res, 200, { ok: true }), true;
       }
 
-      // Everything below needs a session. State-changing calls also need the X-SRR header, which a
-      // cross-site form can't send (belt and braces with SameSite=Strict).
+      // Everything below needs a session, and the X-SRR header, which another site can't make a
+      // browser send without CORS approval (belt and braces with the SameSite=Strict cookie). Reads
+      // too: some (List models, Test) make the sidecar fetch an address given in the request. The
+      // live feed is the one exception, since a browser's EventSource can't add headers.
       const token = sessionOf(req);
       if (!token) return json(res, 401, { error: 'Sign in first' }), true;
-      if (req.method !== 'GET' && req.headers['x-srr'] !== '1') return json(res, 403, { error: 'Missing X-SRR header' }), true;
+      const feed = route === '/events' && req.method === 'GET';
+      if (!feed && req.headers['x-srr'] !== '1') return json(res, 403, { error: 'Missing X-SRR header' }), true;
 
       if (route === '/logout' && req.method === 'POST') {
         sessions.delete(token);

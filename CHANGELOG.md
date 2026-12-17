@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.6] - 2026-12-17
+
+### Security
+- **Every web UI API call needs the `X-SRR` header, reads included.** CodeQL flagged server-side request forgery (`js/request-forgery`): Settings → Request parsing's List models and Test fetch the model server address given in the request. That's intended (a signed-in admin naming their own server), and was already behind sign-in, a `SameSite=Strict` session cookie and an http(s)-only, no-credentials check; but read requests didn't need the header that write requests did, so the cookie was the only guard against another site triggering them. Now every API call needs the header, which another site can't make a browser send. The live feed is exempt (a browser's `EventSource` can't add headers).
+
 ## [0.13.5] - 2026-12-16
 
 ### Fixed
