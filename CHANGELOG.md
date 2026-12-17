@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-16
+
+### Fixed
+- **Intros and an 18-minute live mix as picks.** Apollo 440 radio's genre fill queued John Travolta's "Swordfish (intro)" and The Orb's 18-minute "Ultraworld" live mix. No pick is now a skit, interlude, or "(intro)"/"(outro)" cut (a song simply called "Intro" still plays; Settings → Artist radio → Skip intros, skits and interludes, `SKIP_FILLER`, on by default). Other artists' tracks must run between 90 seconds and `MAX_FILL_MINUTES` (Settings → Artist radio, 10 by default, 0 for no limit); the requested artist's own tracks can be any length, so a Minutemen run keeps its 80-second songs.
+
 ## [0.13.1] - 2026-12-16
 
 ### Fixed

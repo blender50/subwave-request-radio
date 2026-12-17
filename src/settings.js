@@ -21,6 +21,8 @@ export const TUNABLES = [
   { key: 'shaping.shareSteps', group: 'Artist radio', label: 'Steps for “more” and “less”', type: 'list', min: 0.05, max: 1, help: 'Comma-separated, e.g. 0.15, 0.3, 0.5, 0.7, 1' },
   { key: 'shaping.similarMinGenre', group: 'Artist radio', label: 'How closely similar artists must match in style', type: 'number', min: 0, max: 1, step: 0.01, help: 'Raise if picks wander off-style; lower if it keeps falling back to the requested artist.' },
   { key: 'shaping.maxSeedOnly', group: 'Artist radio', label: 'Extra tracks by the requested artist when nothing similar is found', type: 'int', min: 0, max: 10, help: 'Then the run hands back to the station. 0 hands back right after the request.' },
+  { key: 'shaping.skipFiller', group: 'Artist radio', label: 'Skip intros, skits and interludes', type: 'bool', help: 'Tracks titled “… (intro)”, “… (outro)”, “Skit” or “Interlude” are never picked. A song simply called “Intro” still plays.' },
+  { key: 'shaping.maxFillMinutes', group: 'Artist radio', label: 'Longest track from other artists, in minutes', type: 'int', min: 0, max: 60, help: 'Keeps an 18-minute live mix out of the filler. The requested artist’s own tracks can run longer. 0 = no limit.' },
   { key: 'shaping.artistGap', group: 'Artist radio', label: 'Tracks before a similar artist can repeat', type: 'int', min: 0, max: 10 },
   { key: 'shaping.songTopN', group: 'Song radio', label: 'Sound-alikes to choose from', type: 'int', min: 1, max: 50, help: 'Fewer stays closer to the requested song.' },
 

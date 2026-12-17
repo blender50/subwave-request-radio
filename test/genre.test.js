@@ -264,3 +264,26 @@ test('a run on a stand-in leans toward the artist who was asked for', async () =
   const leaned = await picker.scoreCandidates(st('Lou Reed'));
   assert.equal(leaned[0].artist, 'Elvis Costello', 'standing in for Lou Reed: Costello first');
 });
+
+test('no intros, skits or interludes; other artists’ tracks between 90 s and the cap; the requested artist uncapped', async () => {
+  const { isFiller } = await import('../src/picker.js');
+  assert.ok(isFiller({ title: 'Swordfish (intro)' }));
+  assert.ok(isFiller({ title: 'Skit #2' }));
+  assert.ok(isFiller({ title: 'Interlude' }));
+  assert.ok(isFiller({ title: 'Some Album - Outro' }));
+  assert.ok(!isFiller({ title: 'Intro' }), 'The xx’s "Intro" is a song');
+  assert.ok(!isFiller({ title: 'Introspection' }));
+  const picker = new Picker({ subwave: {}, navidrome: {}, similar: {}, shaping: { maxFillMinutes: 10 } });
+  const st = { seed: { mode: 'artist', artist: 'Apollo 440' }, playedIds: [], recentArtists: [], queuedByUs: [] };
+  const t = (artist, duration, title = 'x') => ({ id: `${artist}${duration}`, artist, title, duration });
+  assert.ok(!picker.eligible(st, t('The Orb', 18 * 60)), 'an 18-minute live mix is not filler');
+  assert.ok(picker.eligible(st, t('The Orb', 6 * 60)));
+  assert.ok(!picker.eligible(st, t('John Travolta', 70)), 'too short');
+  assert.ok(picker.eligible(st, t('Apollo 440', 13 * 60)), 'the requested artist runs long');
+  assert.ok(picker.eligible(st, t('Apollo 440', 70)), 'and short');
+  assert.ok(!picker.eligible(st, t('Apollo 440', 200, 'Electro Glide (intro)')), 'but not their intros');
+  picker.shaping.maxFillMinutes = 0;
+  assert.ok(picker.eligible(st, t('The Orb', 18 * 60)), '0 = no cap');
+  picker.shaping.skipFiller = false;
+  assert.ok(picker.eligible(st, t('Apollo 440', 200, 'Electro Glide (intro)')), 'skipping filler can be turned off');
+});

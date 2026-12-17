@@ -20,6 +20,17 @@ export class Picker {
   }
 
   // WWARDJD: no Christmas songs outside the season, unless the run is a Christmas request.
+  // WWARDJD: no intros, skits or interludes as picks ("Swordfish (intro)"), and no 18-minute live
+  // mix as filler. The requested artist's own tracks (and a requested song) aren't held to the cap.
+  unfit(st, t) {
+    if (this.offSeason(st, t)) return true;
+    if (this.shaping.skipFiller !== false && isFiller(t)) return true;
+    // Length: other artists' tracks only (a Minutemen run keeps its 80-second songs).
+    if (sameArtist(t.artist, st.seed?.artist || '') || typeof t.duration !== 'number' || !t.duration) return false;
+    const cap = (this.shaping.maxFillMinutes ?? 10) * 60;
+    return t.duration < 90 || (cap > 0 && t.duration > cap);
+  }
+
   offSeason(st, t) {
     const sh = this.shaping;
     if (st.seed?.christmas) return false; // a Christmas run, or one built on a Christmas song
@@ -74,7 +85,7 @@ export class Picker {
     const refSong = ref ? await this.nd.getSong(ref).catch(() => null) : null;
     const refGenres = new Set((refSong?.genres || []).map(norm));
     for (const relaxed of [false, true]) {
-      const ok = pool.filter((t) => (relaxed ? !st.playedIds.includes(t.id) && !this.offSeason(st, t) : this.eligible(st, t)));
+      const ok = pool.filter((t) => (relaxed ? !st.playedIds.includes(t.id) && !this.unfit(st, t) : this.eligible(st, t)));
       if (!ok.length) continue;
       const scored = shuffle(ok).map((t) => ({ t, s: (t.genres || []).filter((g) => refGenres.has(norm(g))).length }));
       scored.sort((a, b) => b.s - a.s);
@@ -153,7 +164,7 @@ export class Picker {
 
   eligible(st, t, { allowSeedArtist = true } = {}) {
     if (!t?.id || st.playedIds.includes(t.id)) return false;
-    if (this.offSeason(st, t)) return false;
+    if (this.unfit(st, t)) return false;
     const a = norm(t.artist);
     if (!allowSeedArtist && st.seed && a === norm(st.seed.artist)) return false;
     // Keep non-seed artists from bunching up. Our picks still waiting in the queue count as the most
@@ -242,7 +253,7 @@ export class Picker {
     const tiers = seed.missing && !seed.artistId ? [(c) => c.bonus > 0, () => true] : [() => true];
     for (const relaxed of [false, true]) for (const tier of tiers) {
       const ok = ranked.filter((c) =>
-        tier(c) && (relaxed ? c.id && !st.playedIds.includes(c.id) && !this.offSeason(st, c) : this.eligible(st, c, { allowSeedArtist: false })),
+        tier(c) && (relaxed ? c.id && !st.playedIds.includes(c.id) && !this.unfit(st, c) : this.eligible(st, c, { allowSeedArtist: false })),
       );
       if (ok.length) {
         const c = ok[Math.floor(Math.random() * Math.min(ok.length, 4))]; // variety among the best few
@@ -535,6 +546,13 @@ export class Picker {
     }
     return found;
   }
+}
+
+// Not a song to play on its own: a skit or interlude, or an "(intro)"/"(outro)" cut. A song simply
+// called "Intro" (The xx) is still a song.
+export function isFiller(t) {
+  const title = String(t?.title || '');
+  return /\b(skit|interlude)\b/i.test(title) || /[([]\s*(intro|outro)\s*[)\]]|\s[-–]\s*(intro|outro)\s*$/i.test(title);
 }
 
 export function shuffle(a) {
