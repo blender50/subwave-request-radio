@@ -178,7 +178,10 @@ export class Picker {
     // recent plays: with two slots filled at once, the second pick is chosen before the first airs.
     const waiting = (st.queuedByUs || []).map((q) => q.artist).reverse();
     const gap = [...waiting, ...st.recentArtists].slice(0, this.shaping.artistGap).map(leadArtist);
-    if (gap.includes(leadArtist(t.artist)) && a !== norm(st.seed?.artist)) return false;
+    // Artist radio's artist has their own share; in song radio the requested song's artist is
+    // spaced like anyone else ("Can't Hold Us" shouldn't make a Macklemore & Ryan Lewis queue).
+    const ownShare = st.seed?.mode === 'artist' && a === norm(st.seed.artist);
+    if (gap.includes(leadArtist(t.artist)) && !ownShare) return false;
     return true;
   }
 

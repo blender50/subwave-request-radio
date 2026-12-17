@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-16
+
+### Fixed
+- **Song radio became one artist's radio.** Asked for "Can't Hold Us", the queue filled with Macklemore & Ryan Lewis: the requested song's artist skipped the artist spacing (meant for artist radio, where the artist has their own share) and also ranks highest among the sound-alikes. In song radio they're now spaced like anyone else (`MIN_ARTIST_GAP`, 3 by default), so the run is songs that sound like the request, with its artist back now and then.
+
 ## [0.13.4] - 2026-12-16
 
 ### Fixed

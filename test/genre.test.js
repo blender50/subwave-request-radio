@@ -297,3 +297,14 @@ test('one track per compilation per run; an artist’s own album is not held to 
   assert.ok(picker.eligible(st, t('orb', 'The Orb', 'The Orb/Live 93/01.flac')));
   assert.ok(picker.eligible(st, t('a440', 'Apollo 440', 'Paul Oakenfold/Swordfish/01-11 - x.flac')), 'the requested artist is never held back');
 });
+
+test('song radio spaces the requested song’s artist like anyone else; artist radio keeps its share', async () => {
+  const picker = new Picker({ subwave: {}, navidrome: {}, similar: {}, shaping: { artistGap: 3 } });
+  const t = { id: 'mrl2', artist: 'Macklemore & Ryan Lewis', title: 'Thrift Shop' };
+  const song = { seed: { mode: 'song', artist: 'Macklemore & Ryan Lewis', trackId: 'mrl1' }, playedIds: [], recentArtists: ['Macklemore & Ryan Lewis'], queuedByUs: [] };
+  assert.ok(!picker.eligible(song, t), 'just played: not again so soon');
+  song.recentArtists = ['A', 'B', 'C', 'Macklemore & Ryan Lewis'];
+  assert.ok(picker.eligible(song, t), 'back after the gap');
+  const artist = { ...song, seed: { mode: 'artist', artist: 'Macklemore & Ryan Lewis' }, recentArtists: ['Macklemore & Ryan Lewis'] };
+  assert.ok(picker.eligible(artist, t), 'artist radio: their share, not the gap');
+});
