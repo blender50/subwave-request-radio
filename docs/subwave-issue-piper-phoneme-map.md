@@ -1,3 +1,5 @@
+<!-- Filed as https://github.com/perminder-klair/subwave/issues/2623 -->
+
 ## Piper fails on every line with "aɪ": the bundled 2023 binary rejects the default voice's phoneme map
 
 **Version:** 1.37.0 (`subwave-aio-heavy:latest`), amd64.

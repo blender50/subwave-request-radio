@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Docs
+- **docs/subwave-issue-piper-phoneme-map.md:** filed as [SUB/WAVE #2623](https://github.com/perminder-klair/subwave/issues/2623). SUB/WAVE's bundled Piper (2023 binary) fails on the default voice's current phoneme map ("aɪ is not a single codepoint"), so Piper, the default engine and Kokoro's fallback, can't speak lines with that vowel.
+
 ## [0.13.6] - 2026-12-17
 
 ### Security
