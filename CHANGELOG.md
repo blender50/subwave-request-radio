@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-18
+
+### Fixed
+- **"play Frank Sinatra" became CAKE's song "Frank Sinatra".** With no Sinatra in the library, a bare name fell through to a title match, so the run was song radio on CAKE, Lidarr looked around CAKE, and Sinatra was never ordered. WWARDJD: a DJ hears the artist. A name that isn't an artist in the library is now checked against Deezer first: a well-known artist by exactly that name (50,000+ fans, so an obscure act called "Holiday" doesn't take over Madonna's song) is a miss for that artist: a set in their vein, the closest relative or sound, and Lidarr. Wording settles it too: "some Frank Sinatra", "music by…", "anything by…", "the artist/band…" and "… radio" always mean the artist and never match a title; "the song Frank Sinatra" means the song.
+
 ## [0.14.0] - 2026-12-18
 
 ### Changed

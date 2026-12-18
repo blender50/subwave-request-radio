@@ -6,8 +6,13 @@ import { closest, editDistance } from '../src/navidrome.js';
 
 const cases = [
   ['play Foster the People', { kind: 'name', name: 'Foster the People' }],
-  ['Can you play some Foster The People please', { kind: 'name', name: 'Foster The People' }],
-  ['anything by Radiohead', { kind: 'name', name: 'Radiohead' }],
+  ['Can you play some Foster The People please', { kind: 'name', name: 'Foster The People', artistOnly: true }],
+  ['anything by Radiohead', { kind: 'name', name: 'Radiohead', artistOnly: true }],
+  ['play some Frank Sinatra', { kind: 'name', name: 'Frank Sinatra', artistOnly: true }],
+  ['play the artist Frank Sinatra', { kind: 'name', name: 'Frank Sinatra', artistOnly: true }],
+  ['play Frank Sinatra radio', { kind: 'name', name: 'Frank Sinatra', artistOnly: true }],
+  ['play the song Frank Sinatra', { kind: 'name', name: 'Frank Sinatra', songOnly: true }],
+  ['play Frank Sinatra', { kind: 'name', name: 'Frank Sinatra' }],
   ['play just Foster the People', { kind: 'artist', artist: 'Foster the People', adjust: 'just' }],
   ['nothing but Bowie!', { kind: 'artist', artist: 'Bowie', adjust: 'just' }],
   ['more Foster the People', { kind: 'name', name: 'Foster the People', adjust: 'more' }],

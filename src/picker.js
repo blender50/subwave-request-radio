@@ -541,6 +541,11 @@ export class Picker {
     });
   }
 
+  // Deezer's { name, fans } for an artist name, or null.
+  async artistInfo(name) {
+    return (await this.sim?.artistInfo?.(name).catch(() => null)) || null;
+  }
+
   // A listener's spelling of an artist → the proper name (Deezer's), or the input if unknown.
   async canonicalName(name) {
     return (await this.sim?.canonicalName?.(name).catch(() => null)) || name;

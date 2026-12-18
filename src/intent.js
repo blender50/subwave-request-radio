@@ -92,7 +92,26 @@ export function parseRules(raw) {
   // It may be a description rather than a name ("that Sarah Harmer song about coffee"), or a title
   // that reads like one ("This Charming Man", "Something About Us"): flagged, so a configured model
   // gets the first say, and Lidarr is never asked for it as an artist.
-  if (t.split(' ').length <= 6) return { kind: 'name', name: original(raw, t), ...(DESCRIBES.test(t) ? { describes: true } : {}) };
+  // The wording can settle artist or song: "some Frank Sinatra", "music by…", "the artist…",
+  // "… radio" mean the artist (never a song with that title); "the song…" means a title.
+  if (t.split(' ').length <= 6) {
+    const said = String(raw).toLowerCase();
+    let name = t;
+    const artistOnly =
+      /\b(anything|something|songs?|tracks?|tunes?|stuff|music)\s+(by|from)\s/.test(said) ||
+      /\bthe\s+(artist|band|group|singer)\s/.test(said) ||
+      /\b(some|any|a bit of|a little|a couple of|a few)\s+\S+\s+\S+/.test(said) ||
+      / radio\s*[.!?]*\s*$/.test(said);
+    const songOnly = !artistOnly && /\bthe\s+(song|track|tune)\s/.test(said);
+    if (artistOnly) name = name.replace(/^(the\s+)?(artist|band|group|singer)\s+/, '').replace(/\s+radio$/, '');
+    return {
+      kind: 'name',
+      name: original(raw, name),
+      ...(DESCRIBES.test(t) ? { describes: true } : {}),
+      ...(artistOnly ? { artistOnly: true } : {}),
+      ...(songOnly ? { songOnly: true } : {}),
+    };
+  }
   return { kind: 'unknown' };
 }
 

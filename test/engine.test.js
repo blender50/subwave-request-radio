@@ -1071,3 +1071,26 @@ test('the booth ends a request as no-match: fall back at once, not after REQUEST
   await engine.chain;
   assert.equal(store.state.pending.at(-1).state, 'miss-waiting');
 });
+
+test('"play Frank Sinatra": a well-known artist we lack is a miss for him, not CAKE’s song "Frank Sinatra"', async () => {
+  const cake = { id: 'cake1', title: 'Frank Sinatra', artist: 'CAKE', artistId: 'a-cake', genres: ['Alternative'] };
+  const { engine, store } = setup({
+    matchTimeout: 120,
+    ndOverrides: { findArtist: async () => null, findSong: async (t) => (/frank sinatra/i.test(t) ? cake : null) },
+  });
+  engine.librarian = { onSeed: async () => {}, inLidarr: async () => false };
+  engine.picker.artistInfo = async (n) => (/frank sinatra/i.test(n) ? { name: 'Frank Sinatra', fans: 4_000_000 } : /holiday/i.test(n) ? { name: 'Holiday', fans: 300 } : null);
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'Jazzy Jeff', text: 'play Frank Sinatra' });
+  await engine.chain;
+  assert.notEqual(store.state.seed?.mode, 'song', 'not song radio on CAKE');
+  const p = store.state.pending.at(-1);
+  assert.equal(p.state, 'miss-waiting', 'a miss for Frank Sinatra, waiting on the booth');
+  assert.equal(p.intent.artistLike, true);
+  // Asked for the song by name, it's the song.
+  assert.equal((await engine.resolve({ kind: 'name', name: 'Frank Sinatra', songOnly: true }))?.title, 'Frank Sinatra');
+  // An obscure act that shares a title doesn't take over: "Holiday" (300 fans) is still a title lookup.
+  assert.equal(await engine.knownArtist('Holiday'), false);
+  // "Some Frank Sinatra" never matches a title, even without Deezer.
+  engine.picker.artistInfo = async () => null;
+  assert.equal(await engine.resolve({ kind: 'name', name: 'Frank Sinatra', artistOnly: true }), null);
+});

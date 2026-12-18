@@ -219,6 +219,16 @@ export class Engine {
       const g = await this.picker.matchGenre?.(intent.name).catch(() => null);
       if (g) return { mode: 'genre', genre: g.genre, genres: g.genres, christmas: g.christmas, artist: null };
       if (a) return { mode: 'artist', artist: a.name, artistId: a.id };
+      // Not an artist we own. WWARDJD: "play Frank Sinatra" means him, not CAKE's song called
+      // "Frank Sinatra". Asked as an artist ("some…", "music by…", "… radio"), or a well-known
+      // artist by exactly that name: a miss for the artist (relatives, Lidarr), never a title match.
+      // "the song Frank Sinatra" still finds the song.
+      if (intent.artistOnly) return null;
+      if (!intent.songOnly && (await this.knownArtist(intent.name))) {
+        intent.artistLike = true;
+        log.info('a well-known artist, not a title', { name: intent.name });
+        return null;
+      }
       const s = await this.nd.findSong(intent.name);
       if (s) return { mode: 'song', artist: s.artist, artistId: s.artistId, trackId: s.id, title: s.title, christmas: isChristmas(s) };
       return null;
@@ -859,6 +869,11 @@ export class Engine {
     await this.tick('stand-in');
   }
 
+  async knownArtist(name) {
+    const info = await this.picker.artistInfo?.(name).catch(() => null);
+    return Boolean(info) && sameSpelling(info.name, name) && info.fans >= (this.cfg.shaping.knownArtistFans ?? 50000);
+  }
+
   async properSpelling(p) {
     const typed = p.wanted;
     const proper = await this.picker.canonicalName(typed).catch(() => typed);
@@ -1116,6 +1131,8 @@ export function boothFits(intent, wanted, item) {
     const name = wanted || intent.name || intent.artist;
     if (!name) return null;
     if (norm(name) === artist) return 'artist';
+    // Asked as an artist: a song merely titled after them (CAKE's "Frank Sinatra") is a stand-in.
+    if (intent.kind === 'artist' || intent.artistOnly || intent.artistLike) return null;
     return holds(name, item.artist) ? 'song' : null;
   }
   return null;

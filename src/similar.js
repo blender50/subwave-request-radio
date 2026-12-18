@@ -34,6 +34,7 @@ class Deezer {
   constructor() {
     this.ids = new Map(); // name → { p: Promise<id>, at }
     this.names = new Map(); // id → Deezer's spelling ("Yeah Yeah Yeah's" → "Yeah Yeah Yeahs")
+    this.fans = new Map(); // id → Deezer fan count (how well known)
     this.genreNames = new Map();
     this.hints = null; // async (name) => { mbid, titles:Set } for artists in the library
   }
@@ -58,7 +59,7 @@ class Deezer {
     if (exact.length === 1) (id = exact[0].id), (via = 'exact');
     else if (exact.length > 1) ({ id, via } = await this.disambiguate(name, exact));
     else id = data[0]?.id ?? null;
-    for (const a of data) if (a.id === id) this.names.set(id, a.name);
+    for (const a of data) if (a.id === id) (this.names.set(id, a.name), this.fans.set(id, a.nb_fan ?? 0));
     if (exact.length > 1) log.info('deezer artist match', { artist: name, id, via, candidates: exact.length });
     return id;
   }
@@ -278,6 +279,12 @@ export class Similar {
   async canonicalName(name) {
     const id = await this.deezer.artistId(name).catch(() => null);
     return (id && this.deezer.names.get(id)) || null;
+  }
+
+  // { name, fans } for the artist Deezer means by `name`, or null.
+  async artistInfo(name) {
+    const id = await this.deezer.artistId(name).catch(() => null);
+    return id && this.deezer.names.has(id) ? { name: this.deezer.names.get(id), fans: this.deezer.fans.get(id) ?? 0 } : null;
   }
 
   topAlbumTitles(artist) {
