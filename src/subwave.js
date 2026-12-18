@@ -116,6 +116,13 @@ export class Subwave {
 
   // Shows, the weekly grid and any takeover (public). `override` is { showId, startedAt, expiresAt }
   // or null.
+  // The booth's own record of recent requests and how each ended (matched, substituted, no-match…).
+  // Admin-only; what SUB/WAVE's Dash Requests card shows.
+  async recentRequests() {
+    const r = await fetchJson(`${this.base}/requests`, { headers: { authorization: this.admin } });
+    return Array.isArray(r?.requests) ? r.requests : [];
+  }
+
   schedule() {
     return fetchJson(`${this.base}/schedule`, { headers: this.station });
   }

@@ -1042,3 +1042,32 @@ test('a late answer to an earlier request keeps its place when a newer request c
   assert.equal(removedIds.length, 1, 'the other old pick made way');
   assert.ok(store.state.queuedByUs.some((q) => q.id === answer.id && q.keep));
 });
+
+test('the booth ends a request as no-match: fall back at once, not after REQUEST_MATCH_TIMEOUT_S', async () => {
+  let log = [];
+  const { engine, store } = setup({
+    queueAhead: 2,
+    matchTimeout: 120,
+    ndOverrides: { findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : null), findSong: async () => null },
+    swOverrides: { recentRequests: async () => log },
+  });
+  engine.picker.libraryArtistsLike = async () => [{ id: 'a-mgmt', name: 'MGMT', match: 0.9, via: 'deezer' }];
+  engine.picker.canonicalName = async (n) => n;
+  engine.librarian = { onSeed: async () => {}, inLidarr: async () => false };
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'Platter Pete', text: 'play Eminem' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.pending.at(-1).state, 'miss-waiting', 'still waiting: the booth is working on it');
+  assert.equal(store.state.seed, null);
+  // The booth records its answer: nothing in the library.
+  log = [{ t: new Date().toISOString(), requester: 'Platter Pete', text: 'play Eminem', status: 'resolved', outcome: 'no-match' }];
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.seed?.artist, 'MGMT', 'the run starts now, two minutes early');
+  // Someone else's no-match, or an older one, doesn't count.
+  log = [{ t: new Date(Date.now() - 3600e3).toISOString(), requester: 'Platter Pete', text: 'play Beck', outcome: 'no-match' }, { t: new Date().toISOString(), requester: 'jo', text: 'play Beck', outcome: 'no-match' }];
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'Platter Pete', text: 'play Beck' });
+  await engine.poll();
+  await engine.chain;
+  assert.equal(store.state.pending.at(-1).state, 'miss-waiting');
+});

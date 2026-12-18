@@ -442,7 +442,12 @@ export class Engine {
     if (!st.showActive) return;
 
     let state = await this.sw.state();
-    this.reconcileMisses(state);
+    // While a request waits on the booth, read how the booth ended it: a no-match means no stand-in
+    // is coming, so there's no point waiting out REQUEST_MATCH_TIMEOUT_S.
+    const booth = st.pending.some((p) => p.state === 'miss-waiting') && this.sw.recentRequests
+      ? await this.sw.recentRequests().catch((e) => (log.debug('booth request log unavailable', { err: e.message }), null))
+      : null;
+    this.reconcileMisses(state, booth);
     this.noteBoothTracks(state);
     if (await this.promoteRequests(state)) state = await this.sw.state();
 
@@ -747,7 +752,7 @@ export class Engine {
   }
 
   // Booth matches for requests we couldn't resolve ourselves.
-  reconcileMisses(state) {
+  reconcileMisses(state, booth = null) {
     const st = this.st;
     const items = [state.current, ...(state.upcoming || [])].filter(Boolean);
     for (const p of st.pending) {
@@ -764,6 +769,10 @@ export class Engine {
       if (m) {
         p.state = 'stand-in';
         this.run('stand-in', () => this.adoptStandIn(p, m));
+      } else if (boothGaveUp(p, booth)) {
+        log.info('the booth found nothing; falling back now', { who: p.requestedBy, text: p.text });
+        p.state = 'fallback';
+        this.run('fallback', () => this.fallbackMiss(p));
       } else if (Date.now() - p.at > this.cfg.timing.requestMatchTimeoutS * 1000) {
         p.state = 'fallback';
         this.run('fallback', () => this.fallbackMiss(p));
@@ -1061,6 +1070,15 @@ export function sameSpelling(a, b) {
   if (!x || !y) return false;
   if (x === y || x.replace(/ /g, '') === y.replace(/ /g, '')) return true;
   return editDistance(x, y) <= Math.max(1, Math.floor(Math.min(x.length, y.length) / 6));
+}
+
+// Did the booth end this listener's request with nothing to play? Its log entry for the same
+// requester and words, from around when the request came in: outcome "no-match", or a failure.
+function boothGaveUp(p, booth) {
+  if (!Array.isArray(booth)) return false;
+  const words = norm(p.text);
+  const e = booth.find((r) => sameRequester(r.requester, p.requestedBy) && norm(r.text) === words && Date.parse(r.t) >= p.at - 60e3);
+  return Boolean(e) && (e.outcome === 'no-match' || e.status === 'failed');
 }
 
 function sameRequester(a, b) {

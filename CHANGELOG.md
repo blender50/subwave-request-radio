@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-18
+
+### Changed
+- **No two-minute wait after the booth finds nothing.** The booth said "No Eminem found" at 5:48 and the run on his closest relative started at 5:50: the sidecar waited out `REQUEST_MATCH_TIMEOUT_S` for a stand-in that wasn't coming. With SUB/WAVE #2630 (a named artist or song the library lacks now always ends as no-match), that would have been every missed artist. While a request waits, the sidecar now reads SUB/WAVE's own request log (`GET /requests`, admin; what its Dash Requests card shows): as soon as the booth ends that listener's request as no-match (or it fails), the sidecar falls back at once (a set in the artist's vein, the closest relative, or the closest sound). The timeout stays as the safety net.
+
 ## [0.13.7] - 2026-12-17
 
 ### Fixed
