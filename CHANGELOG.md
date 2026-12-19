@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Docs
+- **docs/subwave-issue-invented-requester.md:** filed as [SUB/WAVE #2644](https://github.com/perminder-klair/subwave/issues/2644). SUB/WAVE's DJ credited "a request from Elena" in an hourly check-in; no such listener exists (the logs hold only the track "Helena Beat").
+
 ## [0.14.5] - 2026-12-18
 
 ### Changed
