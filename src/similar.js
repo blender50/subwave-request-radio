@@ -166,6 +166,22 @@ class LastFmProvider {
 }
 
 // MusicBrainz artist → its Deezer artist id, from the artist's URL relationships (1 req/s is plenty here).
+// MusicBrainz's community tags for an artist ("post-punk", "dance-punk", "new wave"), most-voted
+// first: specific where Deezer's album genres are broad families ("Rock", "Alternative").
+const MB_UA = 'subwave-request-radio/1.0 (https://github.com/blender50/subwave-request-radio)';
+const mbTagCache = new Map();
+export async function mbTags(name) {
+  const key = nameKey(name);
+  const hit = mbTagCache.get(key);
+  if (hit && Date.now() - hit.at < 24 * 3600e3) return hit.tags;
+  const q = encodeURIComponent(`artist:"${String(name).replace(/"/g, '')}"`);
+  const j = await fetchJson(`https://musicbrainz.org/ws/2/artist?query=${q}&limit=5&fmt=json`, { headers: { 'user-agent': MB_UA, accept: 'application/json' } });
+  const exact = (j.artists || []).filter((a) => nameKey(a.name) === key).sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+  const tags = (exact?.tags || []).filter((t) => (t.count || 0) > 0).sort((a, b) => b.count - a.count).slice(0, 10).map((t) => ({ name: t.name, n: t.count }));
+  mbTagCache.set(key, { tags, at: Date.now() });
+  return tags;
+}
+
 async function mbDeezerId(mbid) {
   const j = await fetchJson(`https://musicbrainz.org/ws/2/artist/${encodeURIComponent(mbid)}?inc=url-rels&fmt=json`, {
     headers: { 'user-agent': 'subwave-request-radio/1.0 (https://github.com/blender50/subwave-request-radio)', accept: 'application/json' },
@@ -289,6 +305,11 @@ export class Similar {
   async artistInfo(name) {
     const id = await this.deezer.artistId(name).catch(() => null);
     return id && this.deezer.names.has(id) ? { name: this.deezer.names.get(id), fans: this.deezer.fans.get(id) ?? 0 } : null;
+  }
+
+  // MusicBrainz tags for an artist ([{ name, n }]), or [] if it doesn't know them.
+  tags(artist) {
+    return mbTags(artist).catch((e) => (log.debug('musicbrainz tags failed', { artist, err: e.message }), []));
   }
 
   topAlbumTitles(artist) {

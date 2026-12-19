@@ -301,6 +301,19 @@ export class Picker {
         log.info('genres from owned relatives', { artist: seed.artist, search: [...profile].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => weights.names.get(k) || k) });
       }
     }
+    // Still nothing: the artist's MusicBrainz tags, where they match this library's own genre names
+    // ("post-punk" → Post-Punk). Specific, where Deezer's families ("Alternative") also take in
+    // Alternative Folk: Gang of Four's closest sound was The Avett Brothers.
+    if (!profile.size && this.sim?.tags) {
+      for (const t of await this.sim.tags(seed.artist)) {
+        const k = norm(t.name);
+        if ((weights.count.get(k) || 0) >= 5) profile.set(k, (weights.get(k) ?? weights.default) * Math.sqrt(t.n));
+      }
+      if (profile.size) {
+        borrowed = 'musicbrainz';
+        log.info('genres from musicbrainz', { artist: seed.artist, search: [...profile].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => weights.names.get(k) || k) });
+      }
+    }
     if (!profile.size && this.sim?.borrowedGenres) {
       const b = await this.sim.borrowedGenres(seed.artist).catch(() => ({ genres: [] }));
       const libNames = [...weights.names.values()];
@@ -376,7 +389,7 @@ export class Picker {
       try {
         songs = await this.nd.songsByGenre(name, 150);
       } catch {}
-      for (const t of songs) add(t, borrowed === 'owned' ? 'genre(relatives)' : borrowed ? 'genre(deezer)' : 'genre');
+      for (const t of songs) add(t, borrowed === 'owned' ? 'genre(relatives)' : borrowed === 'musicbrainz' ? 'genre(musicbrainz)' : borrowed ? 'genre(deezer)' : 'genre');
     }
 
     // CLAP results carry no genre tags (or file details): fill them in from Navidrome before scoring,

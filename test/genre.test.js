@@ -324,3 +324,34 @@ test('the library is checked for an ordered artist every ARRIVAL_CHECK_MINUTES',
   picker.now = () => new Date(t0.getTime() + 4 * 60e3);
   assert.equal(picker.checkSlot(), b, 'set to 10: not yet');
 });
+
+test('no relatives owned: the closest sound comes from MusicBrainz tags (post-punk), not Deezer families (Alternative → Avett)', async () => {
+  const s = (id, artist, genres) => ({ id, artist, title: id, artistId: `a-${artist}`, album: 'x', genres, duration: 200 });
+  const byGenre = {
+    'Post-Punk': [s('jd1', 'Joy Division', ['Post-Punk']), s('th1', 'Talking Heads', ['Post-Punk', 'New Wave'])],
+    'New Wave': [s('th1', 'Talking Heads', ['Post-Punk', 'New Wave'])],
+    'Alternative Folk': [s('av1', 'The Avett Brothers', ['Alternative Folk'])],
+  };
+  let deezerAsked = false;
+  const navidrome = {
+    findArtist: async () => null,
+    topSongs: async () => [],
+    artistSongs: async () => [],
+    similarToArtist: async () => [],
+    songsByGenre: async (g) => byGenre[g] || [],
+    getSong: async () => null,
+    genres: async () => [['Rock', 5000], ['Post-Punk', 80], ['New Wave', 120], ['Alternative Folk', 25]].map(([name, songs]) => ({ name, songs })),
+  };
+  const similar = {
+    similarArtists: async () => [], // none of their relatives on the shelves
+    tags: async () => [{ name: 'post-punk', n: 9 }, { name: 'dance-punk', n: 4 }, { name: 'new wave', n: 3 }],
+    borrowedGenres: async () => ((deezerAsked = true), { from: 'artist', genres: [{ name: 'Alternative', n: 6 }] }),
+  };
+  const picker = new Picker({ subwave: { similarTracks: async () => ({ results: [] }) }, navidrome, similar, shaping: { artistGap: 0, similarMinGenre: 0.3 } });
+  const rows = await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Gang of Four', artistId: null, missing: true }, playedIds: [], recentArtists: [] }, { keepRejected: true });
+  const ok = rows.filter((c) => c.accepted).map((c) => c.artist);
+  assert.ok(ok.includes('Joy Division') && ok.includes('Talking Heads'), `${ok}`);
+  assert.ok(!ok.includes('The Avett Brothers'));
+  assert.equal(deezerAsked, false, 'Deezer families only when MusicBrainz has nothing that matches');
+  assert.ok(rows.every((c) => c.why.includes('genre(musicbrainz)')));
+});

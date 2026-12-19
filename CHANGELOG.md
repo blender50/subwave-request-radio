@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.6] - 2026-12-18
+
+### Fixed
+- **The Avett Brothers as Gang of Four's closest sound.** With none of an artist's relatives in the library, the closest sound was judged from Deezer's album genres, broad families ("Rock", "Alternative") that take in stray library tags ("Alternative Folk"): Gang of Four's stand-in run was The Avett Brothers, and Yeah Yeah Yeahs' opened with them too. The artist's MusicBrainz tags now come first: specific, community-voted ("post-punk", "dance-punk", "new wave"), and matched to the library's own genre names (Post-Punk, New Wave), so the closest sound is from the same scene. The tags of relatives you own still come first for a set in a missing artist's vein; Deezer's families are the last resort. Tools → Similar artists shows `genre(musicbrainz)`.
+
 ### Docs
 - **docs/subwave-issue-invented-requester.md:** filed as [SUB/WAVE #2644](https://github.com/perminder-klair/subwave/issues/2644). SUB/WAVE's DJ credited "a request from Elena" in an hourly check-in; no such listener exists (the logs hold only the track "Helena Beat").
 

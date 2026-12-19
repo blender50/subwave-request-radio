@@ -100,3 +100,24 @@ test('ListenBrainz is asked by MBID only, and the librarian can leave it out', a
   const conservative = await s.similarArtists('Morcheeba', 30, { withListenBrainz: false });
   assert.deepEqual(conservative.map((a) => a.name), ['Zero 7']);
 });
+
+test('mbTags: the exact-name artist’s tags, most voted first; unvoted tags left out', async () => {
+  const { mbTags } = await import('../src/similar.js');
+  const real = globalThis.fetch;
+  let asked = '';
+  globalThis.fetch = async (u) => {
+    asked = String(u);
+    const body = { artists: [
+      { name: 'Gang of Four (Chinese politics)', score: 99, tags: [{ name: 'politics', count: 5 }] },
+      { name: 'Gang of Four', score: 100, tags: [{ name: 'new wave', count: 3 }, { name: 'post-punk', count: 9 }, { name: 'british', count: 0 }, { name: 'dance-punk', count: 4 }] },
+    ] };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const tags = await mbTags('Gang of Four');
+    assert.deepEqual(tags.map((t) => t.name), ['post-punk', 'dance-punk', 'new wave']);
+    assert.match(asked, /musicbrainz\.org\/ws\/2\/artist\?query=artist%3A%22Gang%20of%20Four%22/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
