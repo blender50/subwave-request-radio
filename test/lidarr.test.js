@@ -296,3 +296,13 @@ test('a Lidarr add that fails (a timeout) is tried once more, then goes on the S
   assert.equal(b.state.attempted['tones and i'].result, 'added');
   assert.ok(!b.state.suggestions?.['tones and i']);
 });
+
+test('a Christmas album is never the pick for an artist, even when December makes it the most played', () => {
+  const al = (title, date, votes = 0) => ({ title, albumType: 'Album', secondaryTypes: [], releaseDate: date, ratings: { votes } });
+  const albums = [al('The Christmas Song', '1962-01-01', 50), al('Unforgettable', '1954-01-01', 40), al('Love Is the Thing', '1957-01-01', 10), al('A Christmas Album', '2030-01-01')];
+  // December: the top tracks are Christmas songs (Deezer's /top leaves them out now, but an album
+  // vote or the newest release can still be one).
+  assert.equal(chooseAlbum(albums, { pick: 'popular', popularTitles: [] }).title, 'Unforgettable', 'votes, minus the Christmas album');
+  assert.equal(chooseAlbum([al('Love Is the Thing', '1957-01-01'), al('Christmas With Nat', '1990-01-01')], { pick: 'newest' }).title, 'Love Is the Thing');
+  assert.equal(chooseAlbum([al('The Christmas Song', '1962-01-01')], { pick: 'popular' }).title, 'The Christmas Song', 'all there is');
+});

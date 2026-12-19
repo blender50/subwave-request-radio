@@ -1088,12 +1088,13 @@ export function sameSpelling(a, b) {
 }
 
 // Did the booth end this listener's request with nothing to play? Its log entry for the same
-// requester and words, from around when the request came in: outcome "no-match", or a failure.
+// requester and words, from around when the request came in: outcome "no-match", a failure, or a
+// refusal by the repeat cooldown ("'Frank Sinatra' just spun": it read the name as a recent title).
 function boothGaveUp(p, booth) {
   if (!Array.isArray(booth)) return false;
   const words = norm(p.text);
   const e = booth.find((r) => sameRequester(r.requester, p.requestedBy) && norm(r.text) === words && Date.parse(r.t) >= p.at - 60e3);
-  return Boolean(e) && (e.outcome === 'no-match' || e.status === 'failed');
+  return Boolean(e) && (e.outcome === 'no-match' || e.status === 'failed' || /:cooldown$/.test(e.pickSource || ''));
 }
 
 function sameRequester(a, b) {

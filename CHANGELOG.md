@@ -4,6 +4,12 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-18
+
+### Fixed
+- **A two-minute wait after the booth's cooldown refusal.** "play Frank Sinatra": the booth read the name as CAKE's song, which had aired an hour before, and refused it ("'Frank Sinatra' just spun"). Nothing was queued, but it isn't recorded as a no-match, so the sidecar waited out `REQUEST_MATCH_TIMEOUT_S`. A refusal by the booth's repeat cooldown (`pickSource …:cooldown` in SUB/WAVE's request log) now ends the wait at once, like a no-match.
+- **A Christmas album fetched for a crooner.** Lidarr's Popular pick added Nat King Cole's *The Christmas Song*: Deezer's top tracks follow recent listening, so in December they're Christmas songs. Christmas tracks are now left out of that count, and a Christmas album is never the pick (Popular, Newest, or the vote fallback) unless it's the artist's only album.
+
 ## [0.14.1] - 2026-12-18
 
 ### Fixed

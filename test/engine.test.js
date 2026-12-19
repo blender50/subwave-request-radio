@@ -1064,6 +1064,12 @@ test('the booth ends a request as no-match: fall back at once, not after REQUEST
   await engine.poll();
   await engine.chain;
   assert.equal(store.state.seed?.artist, 'MGMT', 'the run starts now, two minutes early');
+  // A refusal by the booth's repeat cooldown is the same: nothing is coming.
+  log = [{ t: new Date().toISOString(), requester: 'Platter Pete', text: 'play Eminem again', status: 'resolved', outcome: 'matched', pickSource: 'direct:cooldown' }];
+  await engine.onWebhook({ event: 'request.received', requestedBy: 'Platter Pete', text: 'play Eminem again' });
+  await engine.poll();
+  await engine.chain;
+  assert.notEqual(store.state.pending.at(-1).state, 'miss-waiting', 'a cooldown refusal ends the wait too');
   // Someone else's no-match, or an older one, doesn't count.
   log = [{ t: new Date(Date.now() - 3600e3).toISOString(), requester: 'Platter Pete', text: 'play Beck', outcome: 'no-match' }, { t: new Date().toISOString(), requester: 'jo', text: 'play Beck', outcome: 'no-match' }];
   await engine.onWebhook({ event: 'request.received', requestedBy: 'Platter Pete', text: 'play Beck' });

@@ -1,5 +1,6 @@
 import { fetchJson } from './http.js';
 import { norm } from './navidrome.js';
+import { isChristmas } from './seasonal.js';
 
 // Minimal Lidarr v1 client: look up and add an artist (unmonitored, no search), then monitor and
 // search exactly one album, so a whole back catalogue is never grabbed.
@@ -112,6 +113,10 @@ export function chooseAlbum(albums, { pick = 'popular', popularTitles = [] } = {
   // then the compilations are the choice, by the same rules.
   if (!studio.length) studio = albums.filter((a) => a.albumType === 'Album' && (a.secondaryTypes || []).every((t) => /compilation/i.test(t?.name || t)) && released(a));
   if (!studio.length) return null;
+  // A Christmas album is never the one to fetch for an artist (unless it's all there is): a run only
+  // plays Christmas songs when someone asks for them.
+  const yearRound = studio.filter((a) => !isChristmas({ title: a.title, album: a.title }));
+  if (yearRound.length) studio = yearRound;
   const newest = [...studio].sort((a, b) => Date.parse(b.releaseDate || 0) - Date.parse(a.releaseDate || 0))[0];
   if (pick === 'newest') return newest;
 

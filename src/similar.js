@@ -1,5 +1,6 @@
 import { fetchJson } from './http.js';
 import { log } from './log.js';
+import { isChristmas } from './seasonal.js';
 
 // "Who/what is like X?" for artists and tracks that may not be in the library.
 // Deezer's public API needs no key. Last.fm is tried first if a key is set, but its
@@ -117,7 +118,10 @@ class Deezer {
     const id = await this.artistId(name);
     if (!id) return [];
     const j = await fetchJson(`https://api.deezer.com/artist/${id}/top?limit=${limit}`);
-    return (j.data || []).map((t) => t.album?.title).filter(Boolean);
+    // Deezer's top tracks follow recent listening, so in December a crooner's are Christmas songs
+    // (Nat King Cole: "The Christmas Song"). Leave those out: the album to fetch is the one their
+    // year-round hits are on.
+    return (j.data || []).filter((t) => !isChristmas({ title: t.title, album: t.album?.title })).map((t) => t.album?.title).filter(Boolean);
   }
 
   // Deezer has no per-track similarity; its artist radio (the artist plus similar artists) is the closest thing.
