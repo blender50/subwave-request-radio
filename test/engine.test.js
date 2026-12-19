@@ -914,13 +914,17 @@ test('a run built on one relative plays the requested artist once, when they lan
   await engine.tick('test');
   await engine.chain;
   const ours = store.state.queuedByUs.filter((x) => x.artist === 'Foster the People');
-  assert.equal(ours.length, 1, 'theirs, once');
-  assert.equal(store.state.seed.awaiting, null);
+  assert.equal(ours.length, 1, 'theirs, once (then their share)');
+  assert.ok(!store.state.seed.awaiting);
+  // The run is theirs now: Foster the People radio, the same run (set list) carrying on.
+  assert.equal(store.state.seed.artist, 'Foster the People');
+  assert.equal(engine.label(), 'Foster the People radio');
+  assert.equal(store.state.picks.seed, 1, 'their arrival counts as their first play; the next pick is a relative');
   const q = ours[0];
   assert.equal(store.state.queuedByUs.find((x) => x.id === q.id)?.keep, true, 'marked as a request answer');
   await engine.onWebhook({ event: 'track.play', sourceTrackId: q.id, title: q.title, artist: q.artist, source: 'operator', requestedBy: 'studio' });
   await engine.flushAnnouncements?.();
-  assert.match([...said, ...(store.state.announcements || [])].join(' | '), /Foster the People just came into the stacks, so here's the one you asked for, Platter Pete\./);
+  assert.match([...said, ...(store.state.announcements || [])].join(' | '), /Foster the People just came into the stacks, so here's the one you asked for, Platter Pete\. We'll stay with Foster the People a while\./);
 });
 
 test('set lists: the booth track and our picks in order, station picks left out; saved as a playlist; auto-saved when the run ends', async () => {

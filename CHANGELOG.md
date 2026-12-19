@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.3] - 2026-12-18
+
+### Changed
+- **The requested artist takes over the run when they land.** Asked for Frank Sinatra (not in the library), the run was built on Joe Jackson; when *The World We Knew* reached Navidrome, "Somethin' Stupid" played with "Frank Sinatra just came into the stacks…", and then it was Joe Jackson radio again (Bryan Ferry, Roxy Music). WWARDJD: the stand-in only stood in because Sinatra wasn't there. Now, when the requested artist arrives mid-run, the run becomes theirs: "Frank Sinatra radio", their share and their relatives, the same run carrying on (one set list) with no new Lidarr pass. The DJ adds "We'll stay with Frank Sinatra a while."
+
 ## [0.14.2] - 2026-12-18
 
 ### Fixed

@@ -1,6 +1,6 @@
 {
   "name": "subwave-request-radio",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "description": "Request Radio show for SUB/WAVE: a listener request turns the show into <artist> or <song> radio until the next request.",
   "type": "module",
   "private": true,

@@ -241,7 +241,7 @@ export class Engine {
     return null;
   }
 
-  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false, describes = false, onOrder = false, awaitArtist = false } = {}) {
+  setSeed(seed, who, adjust, { announce = true, standInFor = null, holdUntilAirs = false, placeholder = null, test = false, studio = false, describes = false, onOrder = false, awaitArtist = false, arrived = false } = {}) {
     const sh = this.cfg.shaping;
     this.st.seed = { ...seed, requestedBy: who, at: Date.now(), sid: randomUUID() };
     // Built on a stand-in for an artist we don't have: if Lidarr's download lands mid-run, play
@@ -260,7 +260,7 @@ export class Engine {
     this.startRun({ who: studio ? null : who, carryOn: !announce });
     // Off the critical path: note (and maybe fetch) close relatives the library is missing.
     // For a missing artist, look for gaps around *that* artist, not the stand-in.
-    if (this.librarian && !test && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed((!describes && standInFor) || seed.artist, { wanted: (!describes && standInFor) || null, origin: studio ? 'operator' : 'listener' }).catch(() => {});
+    if (this.librarian && !test && !arrived && (seed.mode === 'artist' || seed.mode === 'song')) this.librarian.onSeed((!describes && standInFor) || seed.artist, { wanted: (!describes && standInFor) || null, origin: studio ? 'operator' : 'listener' }).catch(() => {});
     if (!announce) return;
     const name = seed.mode === 'artist' ? seed.artist : seed.mode === 'country' ? `${seed.countryName}${seed.style ? ` ${seed.style}` : ''} music` : seed.mode === 'genre' ? `${seed.genre} music` : `"${seed.title}" by ${seed.artist}`;
     // A run started from the web UI is a studio pick: credit it as one, never as a listener's request.
@@ -558,8 +558,16 @@ export class Engine {
       const dir = albumDir(pick.track);
       if (dir && norm(pick.track.artist) !== norm(st.seed?.artist)) (st.fillDirs ||= {})[dir] ||= leadArtist(pick.track.artist);
       if (pick.arrivedFor) {
-        const { artist, who } = pick.arrivedFor;
-        st.arrivalLine = { id: pick.track.id, text: `${artist} just came into the stacks, so here's the one you asked for${who ? `, ${who}` : ''}.` };
+        const { artist, artistId, who } = pick.arrivedFor;
+        st.arrivalLine = { id: pick.track.id, text: `${artist} just came into the stacks, so here's the one you asked for${who ? `, ${who}` : ''}. We'll stay with ${artist} a while.` };
+        // WWARDJD: the stand-in only stood in because they weren't here. Now they are, the run is
+        // theirs: their share, their relatives. Same run (set list carries on), no new Lidarr pass.
+        if (artistId && st.seed?.mode === 'artist') {
+          log.info('the run moves to the requested artist', { from: st.seed.artist, to: artist });
+          this.setSeed({ mode: 'artist', artist, artistId }, st.seed.requestedBy, null, { announce: false, arrived: true });
+          st.picks = { total: 1, seed: 1 }; // their track just queued opens their run
+          if (st.runs?.[0] && !st.runs[0].endedAt) st.runs[0].label = this.label();
+        }
       }
       this.store.record('queued', { source: pick.source, track: pick.track, seed: this.label() });
       log.info('queued', { source: pick.source, artist: pick.track.artist, title: pick.track.title });

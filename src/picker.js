@@ -222,7 +222,7 @@ export class Picker {
     if (!t) return null;
     st.seed.awaiting = null;
     log.info('requested artist arrived in the library', { artist: found.name, run: st.seed.artist });
-    return { track: t, source: 'requested-arrived', arrivedFor: { artist: found.name, who: w.who } };
+    return { track: t, source: 'requested-arrived', arrivedFor: { artist: found.name, artistId: found.id, who: w.who } };
   }
 
   // The seed artist's own tracks: top songs first (shuffled among themselves), then the rest.
