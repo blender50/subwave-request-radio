@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.5] - 2026-12-18
+
+### Changed
+- **The library is checked for an ordered artist every 3 minutes, not 10** (Settings → Artist radio, `ARRIVAL_CHECK_MINUTES`, 1–30). Alice Merton's album was in Navidrome two minutes after Lidarr added it, and Sinatra's sat there a few minutes before the 10-minute check found him. A run waiting on a requested artist (a set in their vein, or a run on a stand-in) now notices them sooner, so they take over sooner. Each check is one Navidrome search.
+
 ## [0.14.4] - 2026-12-18
 
 ### Fixed

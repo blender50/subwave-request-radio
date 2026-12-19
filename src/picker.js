@@ -206,11 +206,11 @@ export class Picker {
     return this.fallbackSeedArtist(st);
   }
 
-  // A run built on a stand-in, for an artist Lidarr has on order: every 10 minutes, see whether
+  // A run built on a stand-in, for an artist Lidarr has on order: every few minutes, see whether
   // they've reached the library. When they have, one of their top tracks plays next, once.
   async arrivedRequest(st) {
     const w = st.seed.awaiting;
-    const found = await this.memo(`await:${norm(w.artist)}:${Math.floor(Number(this.now()) / 600e3)}`, async () => {
+    const found = await this.memo(`await:${norm(w.artist)}:${this.checkSlot()}`, async () => {
       const name = await this.canonicalName(w.artist);
       const a = await this.nd.findArtist(name).catch(() => null);
       return a && (sameArtist(a.name, name) || sameArtist(a.name, w.artist)) ? a : null;
@@ -228,10 +228,10 @@ export class Picker {
   // The seed artist's own tracks: top songs first (shuffled among themselves), then the rest.
   async seedPool(st) {
     const seed = st.seed;
-    // A run for an artist we didn't have: every 10 minutes, see whether Lidarr's download has
+    // A run for an artist we didn't have: every few minutes, see whether Lidarr's download has
     // reached the library. When it has, they join the run, opening the next stretch.
     if (seed.missing && !seed.artistId) {
-      const found = await this.memo(`missing:${norm(seed.artist)}:${Math.floor(Number(this.now()) / 600e3)}`, async () => {
+      const found = await this.memo(`missing:${norm(seed.artist)}:${this.checkSlot()}`, async () => {
         const a = await this.nd.findArtist(seed.artist).catch(() => null);
         return a && sameArtist(a.name, seed.artist) ? a : null;
       });
@@ -539,6 +539,13 @@ export class Picker {
       for (const [g, n] of tags) if (n < 2) tags.delete(g);
       return { rel, tags };
     });
+  }
+
+  // Which library check we're on: a new one every ARRIVAL_CHECK_MINUTES (3 by default), so an
+  // ordered artist is noticed soon after Lidarr's download reaches the library.
+  checkSlot() {
+    const every = Math.max(1, Number(this.shaping.arrivalCheckMinutes) || 3) * 60e3;
+    return Math.floor(Number(this.now()) / every);
   }
 
   // Deezer's { name, fans } for an artist name, or null.

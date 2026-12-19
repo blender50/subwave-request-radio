@@ -245,7 +245,7 @@ export class Engine {
     const sh = this.cfg.shaping;
     this.st.seed = { ...seed, requestedBy: who, at: Date.now(), sid: randomUUID() };
     // Built on a stand-in for an artist we don't have: if Lidarr's download lands mid-run, play
-    // the one they asked for (the picker checks every 10 minutes).
+    // the one they asked for (the picker checks every ARRIVAL_CHECK_MINUTES).
     if (awaitArtist && standInFor && !describes && !seed.missing && !test) this.st.seed.awaiting = { artist: standInFor, who: studio ? null : who };
     // WWARDJD: the run is built on a stand-in, but it was a request for someone else. Lean the
     // picks toward the artist they asked for (their relatives, their sound), not the stand-in's.

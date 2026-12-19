@@ -308,3 +308,19 @@ test('song radio spaces the requested song’s artist like anyone else; artist r
   const artist = { ...song, seed: { mode: 'artist', artist: 'Macklemore & Ryan Lewis' }, recentArtists: ['Macklemore & Ryan Lewis'] };
   assert.ok(picker.eligible(artist, t), 'artist radio: their share, not the gap');
 });
+
+test('the library is checked for an ordered artist every ARRIVAL_CHECK_MINUTES', () => {
+  const picker = new Picker({ subwave: {}, navidrome: {}, similar: {}, shaping: { arrivalCheckMinutes: 3 } });
+  const t0 = new Date('2026-12-18T17:00:00Z');
+  picker.now = () => t0;
+  const a = picker.checkSlot();
+  picker.now = () => new Date(t0.getTime() + 2 * 60e3);
+  assert.equal(picker.checkSlot(), a, 'same check within 3 minutes');
+  picker.now = () => new Date(t0.getTime() + 4 * 60e3);
+  assert.notEqual(picker.checkSlot(), a, 'a fresh look after 3');
+  picker.shaping.arrivalCheckMinutes = 10;
+  picker.now = () => t0;
+  const b = picker.checkSlot();
+  picker.now = () => new Date(t0.getTime() + 4 * 60e3);
+  assert.equal(picker.checkSlot(), b, 'set to 10: not yet');
+});

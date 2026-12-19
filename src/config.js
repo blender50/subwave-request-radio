@@ -117,7 +117,8 @@ export function loadConfig() {
       songTopNSteps: str('SONG_TOP_N_STEPS', '3,5,8,12,20').split(',').map(Number),
       artistGap: num('MIN_ARTIST_GAP', 3), // tracks between repeats of a non-seed artist
       skipFiller: str('SKIP_FILLER', 'true') === 'true', // no intros, skits or interludes as picks
-      maxFillMinutes: num('MAX_FILL_MINUTES', 10), // longest track to pick from other artists (0 = no cap)
+      maxFillMinutes: num('MAX_FILL_MINUTES', 10),
+      arrivalCheckMinutes: num('ARRIVAL_CHECK_MINUTES', 3), // how often to look for an ordered artist in the library // longest track to pick from other artists (0 = no cap)
       // Artist radio: a non-peer candidate must share at least this much of the seed's genre profile
       // (rarity-weighted, 0–1). Raise it if picks wander; lower it if it falls back to the seed artist too often.
       similarMinGenre: num('SIMILAR_MIN_GENRE', 0.3),
