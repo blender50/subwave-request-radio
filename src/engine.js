@@ -564,6 +564,12 @@ export class Engine {
         // theirs: their share, their relatives. Same run (set list carries on), no new Lidarr pass.
         if (artistId && st.seed?.mode === 'artist') {
           log.info('the run moves to the requested artist', { from: st.seed.artist, to: artist });
+          // A stand-in line still waiting to be said ("…let's roll with Beck for now") is out of date:
+          // the arrival line says it all.
+          if (st.heldAnnouncement) {
+            log.info('dropped the stand-in line: the requested artist arrived first', { line: st.heldAnnouncement.text });
+            st.heldAnnouncement = null;
+          }
           this.setSeed({ mode: 'artist', artist, artistId }, st.seed.requestedBy, null, { announce: false, arrived: true });
           st.picks = { total: 1, seed: 1 }; // their track just queued opens their run
           if (st.runs?.[0] && !st.runs[0].endedAt) st.runs[0].label = this.label();

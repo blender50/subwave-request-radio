@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-18
+
+### Fixed
+- **Two contradictory lines when the requested artist arrives at once.** Alice Merton's album reached Navidrome two minutes after Lidarr added it, so the run moved to her before its first track aired, and the DJ read the held stand-in line and the arrival line together: "…let's roll with Beck for now… Alice Merton just came into the stacks…". When the run moves to the requested artist, a stand-in line still waiting to be said is now dropped; the arrival line says it all.
+
 ## [0.14.3] - 2026-12-18
 
 ### Changed

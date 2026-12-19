@@ -907,6 +907,10 @@ test('a run built on one relative plays the requested artist once, when they lan
   assert.equal(store.state.seed.awaiting?.artist, 'Foster the People');
   // Lidarr's download lands: the next pick is theirs, once, and the DJ says so when it airs.
   store.state.seed.awaiting = { artist: 'Foster the People', who: 'Platter Pete' };
+  // As for a listener's request: the run's stand-in line is held until its first track airs.
+  store.state.announcements = [];
+  said.length = 0;
+  store.state.heldAnnouncement = { text: "Foster the People is on order and not in the stacks yet, so let's roll with MGMT for now.", who: 'Platter Pete', mode: 'artist', artist: 'MGMT' };
   landed = true;
   engine.picker.now = () => new Date(Date.now() + 11 * 60e3);
   await engine.chain;
@@ -916,7 +920,9 @@ test('a run built on one relative plays the requested artist once, when they lan
   const ours = store.state.queuedByUs.filter((x) => x.artist === 'Foster the People');
   assert.equal(ours.length, 1, 'theirs, once (then their share)');
   assert.ok(!store.state.seed.awaiting);
-  // The run is theirs now: Foster the People radio, the same run (set list) carrying on.
+  // The run is theirs now: Foster the People radio, the same run (set list) carrying on. A stand-in
+  // line still waiting ("…roll with MGMT for now") is dropped: the arrival line replaces it.
+  assert.equal(store.state.heldAnnouncement, null);
   assert.equal(store.state.seed.artist, 'Foster the People');
   assert.equal(engine.label(), 'Foster the People radio');
   assert.equal(store.state.picks.seed, 1, 'their arrival counts as their first play; the next pick is a relative');
@@ -925,6 +931,7 @@ test('a run built on one relative plays the requested artist once, when they lan
   await engine.onWebhook({ event: 'track.play', sourceTrackId: q.id, title: q.title, artist: q.artist, source: 'operator', requestedBy: 'studio' });
   await engine.flushAnnouncements?.();
   assert.match([...said, ...(store.state.announcements || [])].join(' | '), /Foster the People just came into the stacks, so here's the one you asked for, Platter Pete\. We'll stay with Foster the People a while\./);
+  assert.doesNotMatch([...said, ...(store.state.announcements || [])].join(' | '), /roll with MGMT/);
 });
 
 test('set lists: the booth track and our picks in order, station picks left out; saved as a playlist; auto-saved when the run ends', async () => {
