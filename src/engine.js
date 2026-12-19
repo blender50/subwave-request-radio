@@ -557,6 +557,18 @@ export class Engine {
       // Albums other artists' picks came from, this run (see Picker.eligible: one per compilation).
       const dir = albumDir(pick.track);
       if (dir && norm(pick.track.artist) !== norm(st.seed?.artist)) (st.fillDirs ||= {})[dir] ||= leadArtist(pick.track.artist);
+      // A set in a missing artist's vein: they've landed and this is their first track. The held
+      // "…is on order, here's a set in that vein" line is out of date; say they've arrived instead,
+      // over their own track.
+      if (st.seed?.missing && st.seed.arrived && !st.seed.arrivalSaid && pick.source === 'seed-artist') {
+        st.seed.arrivalSaid = true;
+        const who = st.runs?.[0]?.who || null;
+        if (st.heldAnnouncement) {
+          log.info('dropped the set line: the requested artist arrived first', { line: st.heldAnnouncement.text });
+          st.heldAnnouncement = null;
+        }
+        st.arrivalLine = { id: pick.track.id, text: `${st.seed.artist} just came into the stacks, so here's the one you asked for${who ? `, ${who}` : ''}.` };
+      }
       if (pick.arrivedFor) {
         const { artist, artistId, who } = pick.arrivedFor;
         st.arrivalLine = { id: pick.track.id, text: `${artist} just came into the stacks, so here's the one you asked for${who ? `, ${who}` : ''}. We'll stay with ${artist} a while.` };

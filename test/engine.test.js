@@ -1111,3 +1111,38 @@ test('"play Frank Sinatra": a well-known artist we lack is a miss for him, not C
   engine.picker.artistInfo = async () => null;
   assert.equal(await engine.resolve({ kind: 'name', name: 'Frank Sinatra', artistOnly: true }), null);
 });
+
+test('a set in a missing artist’s vein: when they land first, the "on order" line gives way to "just came into the stacks"', async () => {
+  let landed = false;
+  const { engine, store, said } = setup({
+    queueAhead: 1,
+    ndOverrides: {
+      findArtist: async (n) => (/mgmt/i.test(n) ? { id: 'a-mgmt', name: 'MGMT' } : /phoenix/i.test(n) ? { id: 'a-phx', name: 'Phoenix' } : /passion/i.test(n) ? { id: 'a-pp', name: 'Passion Pit' } : /foster/i.test(n) && landed ? { id: 'a-ftp', name: 'Foster the People' } : null),
+      findSong: async () => null,
+    },
+  });
+  engine.picker.libraryArtistsLike = async () => [{ id: 'a-mgmt', name: 'MGMT', match: 0.9, via: 'deezer' }, { id: 'a-phx', name: 'Phoenix', match: 0.8, via: 'deezer' }, { id: 'a-pp', name: 'Passion Pit', match: 0.7, via: 'deezer' }];
+  engine.picker.canonicalName = async (n) => n;
+  engine.librarian = { onSeed: async () => {}, inLidarr: async () => true };
+  await engine.uiSeed('Foster the People');
+  await engine.chain;
+  assert.equal(store.state.seed.missing, true);
+  // As for a listener's request: the set's line is held until its first track airs, and it hasn't yet.
+  store.state.announcements = [];
+  said.length = 0;
+  store.state.heldAnnouncement = { text: "Foster the People is on order and not in the stacks yet, so here's a set in that vein.", who: 'Tim', missing: true, mode: 'artist', artist: 'Foster the People' };
+  store.state.runs[0].who = 'Tim';
+  // They land; the next pick is theirs.
+  landed = true;
+  engine.picker.now = () => new Date(Date.now() + 4 * 60e3);
+  store.state.queuedByUs = [];
+  await engine.tick('test');
+  await engine.chain;
+  const theirs = store.state.queuedByUs.find((q) => q.artist === 'Foster the People');
+  assert.ok(theirs, 'their track is next');
+  assert.equal(store.state.heldAnnouncement, null, 'the "on order" line is dropped');
+  await engine.onWebhook({ event: 'track.play', sourceTrackId: theirs.id, title: theirs.title, artist: theirs.artist, source: 'operator', requestedBy: 'studio' });
+  const heard = [...said, ...(store.state.announcements || [])].join(' | ');
+  assert.match(heard, /Foster the People just came into the stacks, so here's the one you asked for, Tim\./);
+  assert.doesNotMatch(heard, /on order/);
+});

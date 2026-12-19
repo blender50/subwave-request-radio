@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.7] - 2026-12-19
+
+### Fixed
+- **"Radiohead is on order" after Radiohead had landed.** In a set in a missing artist's vein, the artist landed eight minutes in and "All I Need" was queued, but the set's held line ("Radiohead is on order and not in the stacks yet, so here's a set in that vein") was still waiting and went out around their own track. v0.14.4 covered runs built on a stand-in, not sets in a missing artist's vein. Now, when the artist's first track is queued there, a line still waiting is dropped and the DJ says "Radiohead just came into the stacks, so here's the one you asked for" over it.
+
 ## [0.14.6] - 2026-12-18
 
 ### Fixed
