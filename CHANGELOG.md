@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.8] - 2026-12-20
+
+### Fixed
+- **Oscar Peterson radio played The Beatles, Van Morrison and The Police.** Style match only asked how much of the seed's sound a candidate shares. Oscar Peterson's album is tagged just "Jazz"; Abbey Road's tracks carry all 24 of its album tags, Jazz among them, so they matched perfectly (1.00), as did most of a library whose albums list many genres. It's now two-way: it also asks how much of the candidate is that sound (rarity-weighted), so Tony Bennett (Vocal Jazz, Jazz, Traditional Pop) still qualifies and a rock album with a stray Jazz tag doesn't. Relatives you own still qualify outright.
+
 ### Docs
 - **docs/subwave-issue-test-corrections-voice.md:** filed as [SUB/WAVE #2675](https://github.com/perminder-klair/subwave/issues/2675). Test corrections speaks in the station's default engine (Piper), not the DJ persona's voice (Kokoro), so a respelling or a pause can't be judged before it airs.
 

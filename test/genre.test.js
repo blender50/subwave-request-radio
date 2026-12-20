@@ -355,3 +355,25 @@ test('no relatives owned: the closest sound comes from MusicBrainz tags (post-pu
   assert.equal(deezerAsked, false, 'Deezer families only when MusicBrainz has nothing that matches');
   assert.ok(rows.every((c) => c.why.includes('genre(musicbrainz)')));
 });
+
+test('style match is two-way: a seed tagged just "Jazz" doesn’t match Abbey Road’s 24 album tags', async () => {
+  const s = (id, artist, genres) => ({ id, artist, title: id, artistId: `a-${artist}`, album: 'x', genres, duration: 200 });
+  const ABBEY = ['Rock', 'Pop Rock', 'Pop', 'Classic Rock', 'Psychedelic', 'Psychedelic Rock', 'Merseybeat', 'Art Rock', 'Dance', 'Jazz', 'Psychedelic Pop', 'Art Pop', 'Progressive Pop', 'Ambient', 'Classical', 'Electronic', 'Britpop', 'Rock And Roll', 'Trance', 'Beat Music', 'House', 'Progressive', 'Hard Rock'];
+  const OSCAR = [1, 2, 3].map((n) => s(`op${n}`, 'Oscar Peterson', ['Jazz']));
+  const jazzPool = [s('beatles1', 'The Beatles', ABBEY), s('tb1', 'Tony Bennett', ['Vocal Jazz', 'Jazz', 'Traditional Pop']), s('sg1', 'St Germain', ['Jazz', 'Nu Jazz'])];
+  const navidrome = {
+    findArtist: async () => null,
+    topSongs: async () => OSCAR,
+    artistSongs: async () => OSCAR,
+    similarToArtist: async () => jazzPool,
+    songsByGenre: async (g) => (g === 'Jazz' ? jazzPool : []),
+    getSong: async () => null,
+    genres: async () => [['Rock', 6000], ['Pop', 4000], ['Jazz', 400], ['Vocal Jazz', 60], ['Traditional Pop', 80], ['Nu Jazz', 30], ...ABBEY.filter((g) => !['Rock', 'Pop', 'Jazz'].includes(g)).map((g) => [g, 300])].map(([name, songs]) => ({ name, songs })),
+  };
+  const picker = new Picker({ subwave: { similarTracks: async () => ({ results: [] }) }, navidrome, similar: { similarArtists: async () => [] }, shaping: { artistGap: 0, similarMinGenre: 0.3 } });
+  const rows = await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Oscar Peterson', artistId: 'a-op' }, playedIds: [], recentArtists: [] }, { keepRejected: true });
+  const by = Object.fromEntries(rows.map((c) => [c.artist, c]));
+  assert.ok(by['Tony Bennett'].accepted, `Tony Bennett ${by['Tony Bennett'].genreScore}`);
+  assert.ok(by['St Germain'].accepted);
+  assert.ok(!by['The Beatles'].accepted, `The Beatles ${by['The Beatles'].genreScore}`);
+});

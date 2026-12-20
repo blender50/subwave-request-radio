@@ -348,12 +348,24 @@ export class Picker {
     const groupTotal = groups?.reduce((a, g) => a + g.w, 0) || 1;
     const tagsOf = (t) => new Set((t.genres || (t.genre ? String(t.genre).split(/[,;/]/) : [])).map(norm));
     const matchesPrimary = (t) => !groups?.length || [...tagsOf(t)].some((x) => groups[0].libs.has(x));
+    // Style match, both ways: how much of the seed's sound the candidate shares, and how much of
+    // the candidate is that sound. One way alone, a seed tagged just "Jazz" (Oscar Peterson) matched
+    // Abbey Road perfectly: its tracks carry all 24 of the album's tags, Jazz among them.
+    const rarity = (g) => weights.get(g) ?? weights.default;
+    const ofSeed = groups?.length ? (g) => groups.some((x) => x.libs.has(g)) : (g) => profile.has(g);
     const genreScore = (t) => {
-      const gs = new Set((t.genres || (t.genre ? String(t.genre).split(/[,;/]/) : [])).map(norm));
-      if (groups?.length) return groups.reduce((a, g) => a + ([...gs].some((x) => g.libs.has(x)) ? g.w : 0), 0) / groupTotal;
-      let s = 0;
-      for (const g of gs) s += profile.get(g) || 0;
-      return s / profileTotal;
+      const gs = new Set((t.genres || (t.genre ? String(t.genre).split(/[,;/]/) : [])).map(norm).filter(Boolean));
+      let shared;
+      if (groups?.length) shared = groups.reduce((a, g) => a + ([...gs].some((x) => g.libs.has(x)) ? g.w : 0), 0) / groupTotal;
+      else {
+        let s = 0;
+        for (const g of gs) s += profile.get(g) || 0;
+        shared = s / profileTotal;
+      }
+      if (!shared || gs.size <= 1) return shared;
+      const all = [...gs].reduce((a, g) => a + rarity(g), 0);
+      const mine = [...gs].filter(ofSeed).reduce((a, g) => a + rarity(g), 0);
+      return all > 0 ? Math.sqrt(shared * (mine / all)) : shared;
     };
 
     const cands = new Map();
