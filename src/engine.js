@@ -121,6 +121,7 @@ export class Engine {
     if (!text) return;
 
     this.st.sinceRequest = 0;
+    this.st.quietAsks = 0;
     const context = this.st.seed ? this.label() : null;
     const intent = await parseIntent(text, this.cfg.llm, context);
     const studio = e.origin === 'ui';
@@ -429,10 +430,14 @@ export class Engine {
       st.handBackLine = null;
     }
 
-    // A real DJ asks for requests when things go quiet.
+    // A real DJ asks for requests when things go quiet, and less as the quiet goes on: after
+    // PROMPT_FOR_REQUESTS_EVERY tracks, then twice that, then four times, then not again until a request comes
+    // in (a muted player overnight was asked every 25 minutes until morning).
     const every = this.cfg.shaping.promptEvery;
-    if (counts && every > 0 && !st.heldAnnouncement && st.sinceRequest > 0 && st.sinceRequest % every === 0) {
-      log.info('asking for requests', { quietTracks: st.sinceRequest, every });
+    const asked = st.quietAsks || 0;
+    if (counts && every > 0 && !st.heldAnnouncement && asked < 3 && st.sinceRequest === every * 2 ** asked) {
+      st.quietAsks = asked + 1;
+      log.info('asking for requests', { quietTracks: st.sinceRequest, every, ask: st.quietAsks, ...(st.quietAsks === 3 ? { then: 'quiet until a request' } : {}) });
       this.announce(requestPrompt(st.seed ? this.label() : null, (st.promptCount = (st.promptCount || 0) + 1)));
     }
 

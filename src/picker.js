@@ -301,13 +301,24 @@ export class Picker {
         log.info('genres from owned relatives', { artist: seed.artist, search: [...profile].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => weights.names.get(k) || k) });
       }
     }
+    // A thin profile of their own (Oscar Peterson's album says just "Jazz"): fill it out with their
+    // MusicBrainz tags (bebop, swing, vocal jazz…) at half weight, so a rock album that merely lists
+    // "Jazz" among its genres matches a small part of their sound, not all of it.
+    if (profile.size && profile.size <= 2 && !seed.missing && this.sim?.tags) {
+      const before = profile.size;
+      for (const t of await this.sim.tags(seed.artist)) {
+        const k = norm(t.name);
+        if (!profile.has(k) && (weights.count.get(k) || 0) >= 5) profile.set(k, 0.5 * (weights.get(k) ?? weights.default) * Math.sqrt(t.n));
+      }
+      if (profile.size > before) log.info('genres filled out from musicbrainz', { artist: seed.artist, search: [...profile.keys()].map((k) => weights.names.get(k) || k) });
+    }
     // Still nothing: the artist's MusicBrainz tags, where they match this library's own genre names
     // ("post-punk" → Post-Punk). Specific, where Deezer's families ("Alternative") also take in
     // Alternative Folk: Gang of Four's closest sound was The Avett Brothers.
     if (!profile.size && this.sim?.tags) {
       for (const t of await this.sim.tags(seed.artist)) {
         const k = norm(t.name);
-        if ((weights.count.get(k) || 0) >= 5) profile.set(k, (weights.get(k) ?? weights.default) * Math.sqrt(t.n));
+        if ((weights.count.get(k) || 0) >= 5) profile.set(k, 0.5 * (weights.get(k) ?? weights.default) * Math.sqrt(t.n));
       }
       if (profile.size) {
         borrowed = 'musicbrainz';
@@ -351,8 +362,11 @@ export class Picker {
     // Style match, both ways: how much of the seed's sound the candidate shares, and how much of
     // the candidate is that sound. One way alone, a seed tagged just "Jazz" (Oscar Peterson) matched
     // Abbey Road perfectly: its tracks carry all 24 of the album's tags, Jazz among them.
-    const rarity = (g) => weights.get(g) ?? weights.default;
-    const ofSeed = groups?.length ? (g) => groups.some((x) => x.libs.has(g)) : (g) => profile.has(g);
+    // A candidate's tag is the seed's sound if it is one of the seed's genres, or a kind of one:
+    // "Vocal Jazz" and "Nu Jazz" are jazz; "Rock" is not.
+    const seedWords = [...(groups?.length ? groups.flatMap((x) => [...x.libs]) : profile.keys())];
+    const kindOf = (g) => seedWords.some((k) => k === g || ` ${g} `.includes(` ${k} `));
+    const ofSeed = kindOf;
     const genreScore = (t) => {
       const gs = new Set((t.genres || (t.genre ? String(t.genre).split(/[,;/]/) : [])).map(norm).filter(Boolean));
       let shared;
@@ -363,9 +377,10 @@ export class Picker {
         shared = s / profileTotal;
       }
       if (!shared || gs.size <= 1) return shared;
-      const all = [...gs].reduce((a, g) => a + rarity(g), 0);
-      const mine = [...gs].filter(ofSeed).reduce((a, g) => a + rarity(g), 0);
-      return all > 0 ? Math.sqrt(shared * (mine / all)) : shared;
+      // The candidate's side counts every tag alike: "Rock, Jazz" is half jazz, not mostly jazz
+      // because Rock is common.
+      const mine = [...gs].filter(ofSeed).length;
+      return Math.sqrt(shared * (mine / gs.size));
     };
 
     const cands = new Map();

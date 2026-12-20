@@ -4,6 +4,14 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.9] - 2026-12-20
+
+### Changed
+- **Fewer request prompts to an empty room.** A muted player overnight was asked for requests every six tracks, about every 25 minutes, until morning. The sidecar now asks after `PROMPT_FOR_REQUESTS_EVERY` quiet tracks, then after twice that, then four times (6, 12, 24 by default), then stays quiet until a request comes in, which starts the count again.
+
+### Fixed
+- **Style match, tightened further (Oscar Peterson radio).** After v0.14.8, Midnight Oil ("Rock, Jazz") and Blue Rodeo still matched a seed tagged just "Jazz" well. Two changes: a profile of only one or two of the artist's own tags is filled out with their MusicBrainz tags (bebop, swing, cool jazz…), which also widens the genre fill to those; and on the candidate's side every tag counts alike, with a tag that is a kind of the seed's genre ("Vocal Jazz", "Nu Jazz") counting as the seed's sound and "Rock" not. Real jazz (Max Roach, St Germain, Tony Bennett) now ranks above a rock album that lists Jazz.
+
 ## [0.14.8] - 2026-12-20
 
 ### Fixed

@@ -398,7 +398,7 @@ test('show end: our unplayed picks are removed so they do not spill into the nex
   assert.equal(store.state.seed, null);
 });
 
-test('asks for requests every N quiet music tracks; talk breaks and repeats do not count', async () => {
+test('asks for requests after N quiet music tracks, then 2N and 4N, then waits for a request; talk breaks and repeats do not count', async () => {
   const { engine, said, airOther } = setup();
   engine.cfg.shaping.promptEvery = 6;
   const asks = () => said.filter((s) => /Requests are open|request line's open|What do you want to hear/.test(s)).length;
@@ -414,6 +414,20 @@ test('asks for requests every N quiet music tracks; talk breaks and repeats do n
   assert.equal(asks(), 1);
   await airOther(12);
   assert.equal(asks(), 2);
+  // Then less often: the third ask at 24, and none after that however long the quiet lasts.
+  for (let i = 13; i <= 23; i++) await airOther(i);
+  assert.equal(asks(), 2, 'not at 18');
+  await airOther(24);
+  assert.equal(asks(), 3, 'third ask at 24');
+  for (let i = 25; i <= 80; i++) await airOther(i);
+  assert.equal(asks(), 3, 'quiet until a request');
+  // A request starts the count again.
+  await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'jo', text: 'play Foster the People' });
+  await engine.chain;
+  for (let i = 81; i <= 86; i++) await airOther(i);
+  // (Worded for the run now on: "You're on Foster the People radio…".)
+  assert.equal(engine.st.quietAsks, 1, 'six quiet tracks after the request: ask again');
+  assert.ok(said.some((l) => /Foster the People radio/.test(l)));
 });
 
 test('request prompts rotate and never repeat back to back', async () => {

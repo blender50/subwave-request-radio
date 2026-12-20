@@ -377,3 +377,26 @@ test('style match is two-way: a seed tagged just "Jazz" doesn’t match Abbey Ro
   assert.ok(by['St Germain'].accepted);
   assert.ok(!by['The Beatles'].accepted, `The Beatles ${by['The Beatles'].genreScore}`);
 });
+
+test('a thin profile ("Jazz" alone) is filled out from MusicBrainz, and "Vocal Jazz" counts as jazz where "Rock" doesn’t', async () => {
+  const s = (id, artist, genres) => ({ id, artist, title: id, artistId: `a-${artist}`, album: 'x', genres, duration: 200 });
+  const OSCAR = [1, 2, 3].map((n) => s(`op${n}`, 'Oscar Peterson', ['Jazz']));
+  const pool = [s('mo1', 'Midnight Oil', ['Rock', 'Jazz']), s('tb1', 'Tony Bennett', ['Vocal Jazz', 'Jazz', 'Traditional Pop']), s('mr1', 'Max Roach', ['Bebop', 'Jazz']), s('sg1', 'St Germain', ['Jazz', 'Nu Jazz'])];
+  let searched = [];
+  const navidrome = {
+    findArtist: async () => null,
+    topSongs: async () => OSCAR,
+    artistSongs: async () => OSCAR,
+    similarToArtist: async () => pool,
+    songsByGenre: async (g) => (searched.push(g), []),
+    getSong: async () => null,
+    genres: async () => [['Rock', 6000], ['Pop', 4000], ['Jazz', 400], ['Vocal Jazz', 60], ['Traditional Pop', 80], ['Bebop', 40], ['Swing', 50], ['Cool Jazz', 30], ['Hard Bop', 25], ['Nu Jazz', 30]].map(([name, songs]) => ({ name, songs })),
+  };
+  const similar = { similarArtists: async () => [], tags: async () => [{ name: 'jazz', n: 14 }, { name: 'piano', n: 9 }, { name: 'bebop', n: 7 }, { name: 'swing', n: 6 }, { name: 'cool jazz', n: 3 }, { name: 'hard bop', n: 3 }] };
+  const picker = new Picker({ subwave: { similarTracks: async () => ({ results: [] }) }, navidrome, similar, shaping: { artistGap: 0, similarMinGenre: 0.3 } });
+  const rows = await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Oscar Peterson', artistId: 'a-op' }, playedIds: [], recentArtists: [] }, { keepRejected: true });
+  const g = Object.fromEntries(rows.map((c) => [c.artist, c.genreScore]));
+  for (const jazz of ['Max Roach', 'St Germain', 'Tony Bennett']) assert.ok(g[jazz] >= 0.3 && g[jazz] > g['Midnight Oil'], `${jazz} ${g[jazz]} vs Midnight Oil ${g['Midnight Oil']}`);
+  assert.ok(g['Midnight Oil'] < 0.4, `Midnight Oil ${g['Midnight Oil']} (was 1.00, then 0.71)`);
+  assert.ok(['Bebop', 'Swing'].some((x) => searched.includes(x)), `the fill searches his MusicBrainz genres too: ${searched}`);
+});
