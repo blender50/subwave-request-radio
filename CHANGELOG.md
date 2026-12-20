@@ -4,6 +4,14 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.11] - 2026-12-20
+
+### Fixed
+- **The era marked down a contemporary.** v0.14.10 judged a pick by its track's year, so Tony Bennett, Oscar Peterson's exact contemporary, fell from 1.00 to 0.24 because the track it found was from his 2006 *Duets*; Van Morrison and Jeff Beck dropped too. A pick outside the seed's era is now let off when the artist's own studio albums overlap that era: a contemporary, whatever year this track is from. Only an artist whose whole studio career lies outside it is marked down (Midnight Oil, The Police, Level 42, Beastie Boys still are).
+
+### Changed
+- **Contemporaries by their whole discography.** The era check now asks Lidarr for a candidate's full discography (every studio album, monitored or not, from MusicBrainz) to decide whether they're the seed's contemporary, instead of only the albums of theirs in the library: owning just Tony Bennett's 2006 *Duets*, he's still a 1950s artist. The seed's own era still comes from the albums you own, which keeps it tight. A soundtrack's track artist or a duet credit (not Lidarr artists) falls back to the library's albums.
+
 ## [0.14.10] - 2026-12-20
 
 ### Changed

@@ -404,13 +404,14 @@ test('a thin profile ("Jazz" alone) is filled out from MusicBrainz, and "Vocal J
 test('era: picks far from the seed’s studio-album years fade; within 8 years, no change', async () => {
   const s = (id, artist, genres, year) => ({ id, artist, title: id, artistId: `a-${artist}`, album: 'x', genres, duration: 200, year });
   const OSCAR = [1, 2, 3].map((n) => s(`op${n}`, 'Oscar Peterson', ['Jazz'], 1959));
-  const pool = [s('mo1', 'Midnight Oil', ['Rock', 'Jazz'], 1982), s('tb1', 'Tony Bennett', ['Vocal Jazz', 'Jazz', 'Traditional Pop'], 1962), s('bb1', 'Beastie Boys', ['Hip Hop', 'Jazz Rap', 'Jazz'], 1994), s('jb1', 'Jeff Beck', ['Jazz Fusion', 'Jazz', 'Rock'], 1975), s('nd1', 'Undated', ['Vocal Jazz', 'Jazz', 'Traditional Pop'], null), { ...s('bh1', 'Billie Holiday', ['Vocal Jazz', 'Jazz'], 1990), albumId: 'comp1' }];
+  const pool = [s('mo1', 'Midnight Oil', ['Rock', 'Jazz'], 1982), s('tb1', 'Tony Bennett', ['Vocal Jazz', 'Jazz', 'Traditional Pop'], 2006), s('bb1', 'Beastie Boys', ['Hip Hop', 'Jazz Rap', 'Jazz'], 1994), s('jb1', 'Jeff Beck', ['Jazz Fusion', 'Jazz', 'Rock'], 1975), s('nd1', 'Undated', ['Vocal Jazz', 'Jazz', 'Traditional Pop'], null), { ...s('bh1', 'Billie Holiday', ['Vocal Jazz', 'Jazz'], 1990), albumId: 'comp1' }];
   const navidrome = {
     findArtist: async () => null,
     topSongs: async () => OSCAR,
     artistSongs: async () => OSCAR,
-    studioYears: async () => [1959, 1964],
     albumKind: async (id) => (id === 'comp1' ? { studio: false, typed: true, year: 1990 } : null),
+    // Studio careers: the seed's (1959–64), Tony Bennett's (1952–2021), Midnight Oil's (1978–2022).
+    studioYears: async (id) => ({ 'a-op': [1959, 1964], 'a-Tony Bennett': [1952, 1962, 2006, 2021], 'a-Midnight Oil': [1978, 1982, 2022] })[id] || [],
     similarToArtist: async () => pool,
     songsByGenre: async () => [],
     getSong: async () => null,
@@ -419,14 +420,31 @@ test('era: picks far from the seed’s studio-album years fade; within 8 years, 
   const picker = new Picker({ subwave: { similarTracks: async () => ({ results: [] }) }, navidrome, similar: { similarArtists: async () => [] }, shaping: { artistGap: 0, similarMinGenre: 0.3 } });
   const rows = await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Oscar Peterson', artistId: 'a-op' }, playedIds: [], recentArtists: [] }, { keepRejected: true });
   const by = Object.fromEntries(rows.map((c) => [c.artist, c]));
-  assert.equal(by['Tony Bennett'].eraFactor, 1, 'within the span');
+  assert.equal(by['Tony Bennett'].eraFactor, 1, 'a 2006 track, but a 1950s career: a contemporary');
   assert.equal(by['Undated'].eraFactor, 1, 'no year: no effect');
   assert.ok(by['Jeff Beck'].accepted, `Jeff Beck ${by['Jeff Beck'].genreScore}`);
   assert.ok(by['Midnight Oil'].eraFactor < 0.8 && by['Midnight Oil'].genreScore < by['Tony Bennett'].genreScore);
   assert.ok(!by['Beastie Boys'].accepted, `Beastie Boys ${by['Beastie Boys'].genreScore} (era ${by['Beastie Boys'].eraFactor})`);
   assert.equal(by['Billie Holiday'].eraFactor, 1, 'a 1990 compilation of 1950s jazz is not marked down');
+  // Tony Bennett's 2006 Duets track: a contemporary by career, so not marked down.
+  const tb2006 = (await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Oscar Peterson', artistId: 'a-op' }, playedIds: [], recentArtists: [] }, { keepRejected: true })).find((c) => c.artist === 'Tony Bennett');
+  assert.equal(tb2006.eraFactor, 1);
+  // Owning only his 2006 Duets, Lidarr's whole discography still shows a 1950s career.
+  const owned = navidrome.studioYears;
+  navidrome.studioYears = async (id) => (id === 'a-Tony Bennett' ? [2006] : owned(id));
+  picker.lidarr = { configured: true, careerYears: async (name) => (name === 'Tony Bennett' ? [1952, 1962, 2006] : null) };
+  picker.clearCache();
+  const viaLidarr = (await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Oscar Peterson', artistId: 'a-op' }, playedIds: [], recentArtists: [] }, { keepRejected: true })).find((c) => c.artist === 'Tony Bennett');
+  assert.equal(viaLidarr.eraFactor, 1, 'a contemporary by Lidarr’s discography');
+  picker.lidarr = { configured: true, careerYears: async () => null }; // not in Lidarr: the library's albums
+  picker.clearCache();
+  const notTracked = (await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Oscar Peterson', artistId: 'a-op' }, playedIds: [], recentArtists: [] }, { keepRejected: true })).find((c) => c.artist === 'Tony Bennett');
+  assert.ok(notTracked.eraFactor < 1, 'owning only Duets, and not in Lidarr: judged by 2006');
+  navidrome.studioYears = owned;
+  picker.lidarr = null;
   // A seed with no studio-album years (Robert Johnson): no era at all.
-  navidrome.studioYears = async () => [];
+  const seedYears = navidrome.studioYears;
+  navidrome.studioYears = async (id) => (id === 'a-rj' ? [] : seedYears(id));
   picker.clearCache();
   const none = await picker.scoreCandidates({ seed: { mode: 'artist', artist: 'Robert Johnson', artistId: 'a-rj' }, playedIds: [], recentArtists: [] }, { keepRejected: true });
   assert.ok(none.every((c) => c.eraFactor === 1));

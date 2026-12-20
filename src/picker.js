@@ -8,7 +8,8 @@ const XMAS_SEARCHES = ['christmas', 'xmas', 'santa', 'jingle', 'sleigh', 'mistle
 
 // Chooses the next track for the current seed. WWARDJD: shape the run, don't loop, don't jar.
 export class Picker {
-  constructor({ subwave, navidrome, similar, shaping, countries = null }) {
+  constructor({ subwave, navidrome, similar, shaping, countries = null, lidarr = null }) {
+    this.lidarr = lidarr; // whole discographies, for the era check
     this.sw = subwave;
     this.countries = countries;
     this.nd = navidrome;
@@ -456,6 +457,19 @@ export class Picker {
       if (t.albumId && this.nd.albumKind) {
         const k = await this.memo(`album:${t.albumId}`, async () => this.nd.albumKind(t.albumId));
         if (k && k.typed && !k.studio) return 1;
+      }
+      // A contemporary is judged by their career, not this one track: Tony Bennett's 2006 Duets is
+      // still Oscar Peterson's era, because his studio albums go back to the 1950s. Only an artist
+      // whose whole studio career lies outside the era is marked down (Midnight Oil, from 1978).
+      if (t.artistId || t.artist) {
+        // Their whole studio career as Lidarr knows it (monitored or not); failing that, the studio
+        // albums of theirs in the library (a soundtrack's track artist isn't a Lidarr artist).
+        const ys = await this.memo(`career:${norm(t.artist)}`, async () => {
+          const fromLidarr = this.lidarr?.configured ? await this.lidarr.careerYears(t.artist).catch(() => null) : null;
+          if (fromLidarr?.length) return fromLidarr;
+          return t.artistId && this.nd.studioYears ? this.nd.studioYears(t.artistId) : [];
+        });
+        if (Array.isArray(ys) && ys.length && Math.min(...ys) <= era.to && Math.max(...ys) >= era.from) return 1;
       }
       return Math.max(0.3, 1 - off / 20);
     };

@@ -26,6 +26,30 @@ export class Lidarr {
     };
   }
 
+  // The years of an artist's studio albums across their whole discography as Lidarr knows it
+  // (monitored or not; compilations, live albums and other secondary types left out). Null if
+  // Lidarr doesn't track them. For "is this artist the seed's contemporary?".
+  async careerYears(name) {
+    if (!this.configured) return null;
+    const now = Date.now();
+    if (!this._index || now - this._index.at > 3600e3) {
+      const list = await this.api('GET', '/artist');
+      this._index = { at: now, ids: new Map(list.map((a) => [norm(a.artistName), a.id])) };
+    }
+    const id = this._index.ids.get(norm(name));
+    if (!id) return null;
+    this._careers ||= new Map();
+    const hit = this._careers.get(id);
+    if (hit && now - hit.at < 24 * 3600e3) return hit.years;
+    const albums = await this.api('GET', `/album?artistId=${id}`);
+    const years = (albums || [])
+      .filter((a) => String(a.albumType).toLowerCase() === 'album' && !(a.secondaryTypes || []).length)
+      .map((a) => new Date(a.releaseDate).getUTCFullYear())
+      .filter((y) => y > 1900 && y <= new Date().getUTCFullYear());
+    this._careers.set(id, { at: now, years });
+    return years;
+  }
+
   // Exact (normalised) name match only: adding the wrong artist is worse than adding none.
   async lookup(name) {
     const list = await this.api('GET', `/artist/lookup?term=${encodeURIComponent(name)}`);

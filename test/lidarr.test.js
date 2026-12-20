@@ -306,3 +306,22 @@ test('a Christmas album is never the pick for an artist, even when December make
   assert.equal(chooseAlbum([al('Love Is the Thing', '1957-01-01'), al('Christmas With Nat', '1990-01-01')], { pick: 'newest' }).title, 'Love Is the Thing');
   assert.equal(chooseAlbum([al('The Christmas Song', '1962-01-01')], { pick: 'popular' }).title, 'The Christmas Song', 'all there is');
 });
+
+test('careerYears: the studio albums of a whole discography, monitored or not; null for an artist Lidarr doesn’t track', async () => {
+  const { Lidarr } = await import('../src/lidarr.js');
+  const l = new Lidarr({ url: 'http://x', key: 'k' });
+  l.api = async (method, path) => {
+    if (path === '/artist') return [{ id: 7, artistName: 'Tony Bennett' }];
+    if (path === '/album?artistId=7')
+      return [
+        { title: 'Cloud 7', albumType: 'Album', secondaryTypes: [], releaseDate: '1955-01-01T00:00:00Z', monitored: false },
+        { title: 'Duets', albumType: 'Album', secondaryTypes: [], releaseDate: '2006-09-26T00:00:00Z', monitored: true },
+        { title: 'Live at Carnegie Hall', albumType: 'Album', secondaryTypes: ['Live'], releaseDate: '1962-01-01T00:00:00Z' },
+        { title: 'Greatest Hits', albumType: 'Album', secondaryTypes: ['Compilation'], releaseDate: '1972-01-01T00:00:00Z' },
+        { title: 'I Left My Heart (single)', albumType: 'Single', secondaryTypes: [], releaseDate: '1962-01-01T00:00:00Z' },
+      ];
+    return [];
+  };
+  assert.deepEqual(await l.careerYears('Tony Bennett'), [1955, 2006]);
+  assert.equal(await l.careerYears('Patient Saints'), null);
+});
