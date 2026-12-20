@@ -65,3 +65,21 @@ test('an artist only billed with someone ("Macklemore & Ryan Lewis") is found un
   assert.equal((await n.findArtist('Macklemore'))?.name, 'Macklemore & Ryan Lewis');
   assert.equal(await n.findArtist('Paul Simon'), null, 'a different artist is not a billing');
 });
+
+test('studioYears: studio albums only (original release year); none at all when every album is a compilation or live record', async () => {
+  const n = new Navidrome({ url: 'http://x', user: 'u', pass: 'p' });
+  let albums = [
+    { id: 'a1', year: 1986, originalReleaseDate: { year: 1959 }, releaseTypes: ['album'] },
+    { id: 'a2', year: 1964, releaseTypes: ['album'] },
+    { id: 'a3', year: 1977, releaseTypes: ['album', 'live'] },
+    { id: 'a4', year: 2005, isCompilation: true, releaseTypes: ['album', 'compilation'] },
+  ];
+  n.call = async (method) => (method === 'getArtist' ? { artist: { album: albums } } : {});
+  assert.deepEqual((await n.studioYears('x')).sort(), [1959, 1964]);
+  // Robert Johnson: 1930s recordings, owned only as later compilations. Their years mean nothing.
+  albums = [{ id: 'r1', year: 1961, isCompilation: true, releaseTypes: ['album', 'compilation'] }, { id: 'r2', year: 1990, releaseTypes: ['album', 'compilation'] }];
+  assert.deepEqual(await n.studioYears('x'), [], 'typed, none studio: no era');
+  // A library without release types at all: every album's year, as the best there is.
+  albums = [{ id: 'u1', year: 1999 }, { id: 'u2', year: 2003 }];
+  assert.deepEqual(await n.studioYears('x'), [1999, 2003]);
+});

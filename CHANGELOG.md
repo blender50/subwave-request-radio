@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.14.10] - 2026-12-20
+
+### Changed
+- **The era counts in the style match.** Tags alone can't tell Midnight Oil's "Rock, Jazz" album from a jazz record, and after v0.14.9 Oscar Peterson radio still let in Midnight Oil, Beastie Boys and Level 42. The year can. The seed's era is the span of their **studio albums** in the library (original release year where tagged; compilations, live records and soundtracks left out), with 8 years' grace either side; a pick from further off has its style match faded (to 30% some 28 years out). No era when the years can't be trusted: an artist owned only as later compilations (Robert Johnson's 1930s recordings) gets none, and a pick from a compilation or live album isn't marked down (a 1990 Billie Holiday collection is still 1950s jazz). Relatives still qualify outright; the era only changes their rank. Navidrome's OpenSubsonic album fields (release types, compilation flag, original release date) supply all of it.
+
 ## [0.14.9] - 2026-12-20
 
 ### Changed

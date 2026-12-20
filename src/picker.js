@@ -442,10 +442,29 @@ export class Picker {
       return all ? hit / all : 0;
     };
 
+    // The seed's era: the years of their studio albums in the library, with 8 years' grace either
+    // side. A pick from further off fades (to 40% some 30 years out): a "Rock, Jazz" album from
+    // 1982 is not Oscar Peterson's 1959 jazz, whatever its tags say. No years, no effect.
+    const years = seed.artistId ? await this.memo(`era:${seed.artistId}`, async () => (this.nd.studioYears ? this.nd.studioYears(seed.artistId) : [])) : [];
+    const era = Array.isArray(years) && years.length ? { from: Math.min(...years) - 8, to: Math.max(...years) + 8 } : null;
+    const offEra = (y) => (!era || !(y > 1900) ? 0 : y < era.from ? era.from - y : y > era.to ? y - era.to : 0);
+    const eraFactor = async (t) => {
+      const off = offEra(Number(t.year));
+      if (!off) return 1;
+      // Before marking a pick down, look at its album: a compilation or live record's year isn't
+      // when the music was made (a 1990 Billie Holiday collection is still 1950s jazz).
+      if (t.albumId && this.nd.albumKind) {
+        const k = await this.memo(`album:${t.albumId}`, async () => this.nd.albumKind(t.albumId));
+        if (k && k.typed && !k.studio) return 1;
+      }
+      return Math.max(0.3, 1 - off / 20);
+    };
+
     const min = this.shaping.similarMinGenre ?? 0.3;
     const out = [];
     for (const c of cands.values()) {
-      c.genreScore = genreScore(c);
+      c.eraFactor = await eraFactor(c);
+      c.genreScore = genreScore(c) * c.eraFactor;
       // Leaning: style counts half the stand-in's sound, half the requested artist's, and being
       // their relative adds to the score. The bar to qualify stays the stand-in's alone.
       const style = lean?.tags.size ? 0.5 * c.genreScore + 0.5 * leanStyle(c) : c.genreScore;

@@ -94,6 +94,32 @@ export class Navidrome {
     return out.map(song);
   }
 
+  // The years of an artist's studio albums in the library (original release year where tagged):
+  // compilations, live albums, soundtracks and the like left out, using Navidrome's OpenSubsonic
+  // album fields (releaseTypes, isCompilation, originalReleaseDate). All albums if none is marked.
+  async studioYears(artistId) {
+    const r = await this.call('getArtist', { id: artistId });
+    const albums = r.artist?.album || [];
+    const types = (a) => (a.releaseTypes || []).map((t) => String(t).toLowerCase());
+    const studio = albums.filter((a) => isStudio(a, types(a)));
+    const yearOf = (a) => Number(a.originalReleaseDate?.year) || Number(a.year) || null;
+    // Albums carry release types but none is a studio album (Robert Johnson: 1930s recordings, all
+    // owned as later compilations): album years say nothing about the music's era, so none.
+    const typed = albums.some((a) => types(a).length || a.isCompilation);
+    const from = studio.length ? studio : typed ? [] : albums;
+    return from.map(yearOf).filter((y) => y > 1900);
+  }
+
+  // An album's kind: is it a studio album, or a compilation, live record and the like (whose year
+  // isn't when its music was made)? Null if Navidrome doesn't know the album.
+  async albumKind(albumId) {
+    const r = await this.call('getAlbum', { id: albumId });
+    const a = r.album;
+    if (!a) return null;
+    const types = (a.releaseTypes || []).map((t) => String(t).toLowerCase());
+    return { studio: isStudio(a, types), typed: Boolean(types.length || a.isCompilation), year: Number(a.originalReleaseDate?.year) || Number(a.year) || null };
+  }
+
   // For telling same-named artists apart elsewhere: the library artist's MusicBrainz id and the
   // album and track titles we own (normalised). Null if the library has no exact match.
   async artistHints(name) {
@@ -148,12 +174,18 @@ export class Navidrome {
   }
 }
 
+const NOT_STUDIO = /live|compilation|soundtrack|remix|dj-mix|demo|interview|spokenword/;
+function isStudio(a, types) {
+  return !a.isCompilation && !types.some((t) => NOT_STUDIO.test(t)) && (!types.length || types.includes('album'));
+}
+
 const song = (s) => ({
   id: s.id,
   title: s.title,
   artist: s.artist,
   artistId: s.artistId,
   album: s.album,
+  albumId: s.albumId ?? null,
   genres: s.genres?.map((g) => g.name) || (s.genre ? [s.genre] : []),
   // Passed through to /dj/queue-track, matching the admin row SUB/WAVE's own dashboard queues.
   genre: s.genre ?? null,
