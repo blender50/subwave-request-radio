@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Docs
+- **docs/subwave-issue-test-corrections-voice.md:** filed as [SUB/WAVE #2675](https://github.com/perminder-klair/subwave/issues/2675). Test corrections speaks in the station's default engine (Piper), not the DJ persona's voice (Kokoro), so a respelling or a pause can't be judged before it airs.
+
 ## [0.14.7] - 2026-12-19
 
 ### Fixed
