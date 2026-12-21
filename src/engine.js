@@ -683,6 +683,20 @@ export class Engine {
       const at = row ? upcoming.indexOf(row) : -1;
       if (at < 0) continue;
       p.promoted = true;
+      // A style, Christmas or country run answers the request itself: the booth's track is only its
+      // guess at the style (Beastie Boys' "Flute Loop" for "Xmas jazz"), so it comes out and the run
+      // plays from the next slot. An artist or song request keeps the booth's track: that's the ask.
+      if (p.state === 'hit' && (p.answer?.mode === 'genre' || p.answer?.mode === 'country') && st.seed) {
+        const d = await this.sw.removeQueued(idOf(row), row.qid && rev ? { qid: row.qid, expectRev: rev } : {}).catch((e) => ({ removed: false, reason: e.message }));
+        if (d.queueRev) rev = d.queueRev;
+        if (d.upcoming) upcoming = d.upcoming;
+        if (d.removed) {
+          changed = true;
+          log.info('the run answers the request: removed the booth’s guess', { removed: `${row.artist} – ${row.title}`, for: p.requestedBy, run: this.label() });
+          this.store.record('request.promoted', { who: p.requestedBy, text: p.text, method: 'remove', why: 'the run answers it', removed: { id: idOf(row), title: row.title, artist: row.artist } });
+        } else log.info('could not remove the booth’s guess', { track: `${row.artist} – ${row.title}`, reason: d.reason });
+        continue;
+      }
       const ahead = upcoming.slice(0, at).filter((u) => isOurs(u) || isStationPick(u));
       if (!ahead.length) continue;
       const req = upcoming[at];

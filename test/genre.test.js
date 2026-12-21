@@ -21,6 +21,11 @@ test('isChristmas: tag, Christmas album, or a clearly Christmas title', () => {
   assert.ok(isChristmas({ title: 'Jingle Bells' }));
   assert.ok(!isChristmas({ title: 'Holiday', album: 'Holiday', artist: 'Madonna' }), 'a "Holiday" album is not Christmas');
   assert.ok(!isChristmas({ title: 'Ring of Fire', album: 'At Folsom Prison', genres: ['Country'] }));
+  assert.ok(isChristmas({ title: 'Santa Baby' }));
+  assert.ok(isChristmas({ title: 'Here Comes Santa Claus' }));
+  assert.ok(!isChristmas({ title: 'Santa Fe/Beautiful Obsession' }), 'a place, not Santa');
+  assert.ok(!isChristmas({ title: 'On the Atchison, Topeka and the Santa Fe' }));
+  assert.ok(!isChristmas({ title: 'Santa Monica' }));
 });
 
 test('inSeason: plain and wrapping seasons; a bad value hides nothing', () => {
@@ -85,7 +90,12 @@ function setup({ month = 7, queueAhead = 1 } = {}) {
     nowPlaying: async () => ({ activeShow: { id: 'rr', name: 'Request Radio' } }),
     state: async () => ({ current: null, upcoming: [...upcoming] }),
     queueTrack: async (t) => (queued.push(t), upcoming.push({ subsonic_id: t.id, title: t.title, artist: t.artist }), { ok: true }),
-    removeQueued: async () => ({ removed: false }),
+    removeQueued: async (id) => {
+      const i = upcoming.findIndex((u) => u.subsonic_id === id);
+      if (i < 0) return { removed: false };
+      upcoming.splice(i, 1);
+      return { removed: true };
+    },
     say: async (text) => said.push(text),
     similarTracks: async () => ({ results: [] }),
   };
@@ -130,7 +140,7 @@ function setup({ month = 7, queueAhead = 1 } = {}) {
     await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'pat', text });
     await engine.chain;
   };
-  return { engine, store, queued, said, airNext, ask, picker };
+  return { engine, store, queued, said, airNext, ask, picker, upcoming };
 }
 
 test('"some jazz": Jazz radio from the library genre, nothing else', async () => {
@@ -166,6 +176,22 @@ test('"Christmas jazz": the Christmas songs of the library’s jazz players, not
   for (let i = 0; i < 9; i++) await airNext();
   assert.ok(queued.length >= 9);
   assert.ok(queued.every((t) => t.id.startsWith('jzx')), queued.map((t) => t.title).join(', '));
+});
+
+test('a style run answers the request itself: the booth’s guess comes out; an artist request keeps the booth’s track', async () => {
+  const a = setup({ month: 7 });
+  await a.engine.onWebhook({ event: 'request.received', requestedBy: 'elf', text: 'Xmas jazz' });
+  a.upcoming.push({ subsonic_id: 'bb1', title: 'Flute Loop', artist: 'Beastie Boys', requestedBy: 'elf', source: 'request' });
+  await a.engine.poll();
+  await a.engine.chain;
+  assert.ok(!a.upcoming.some((u) => u.subsonic_id === 'bb1'), 'the booth’s guess is gone');
+  assert.ok(a.upcoming.length && a.upcoming.every((u) => u.subsonic_id.startsWith('jzx')), a.upcoming.map((u) => u.title).join(', '));
+  const b = setup({ month: 7 });
+  await b.engine.onWebhook({ event: 'request.received', requestedBy: 'elf', text: 'just Johnny Cash' });
+  b.upcoming.push({ subsonic_id: 'jc2', title: 'Hurt', artist: 'Johnny Cash', requestedBy: 'elf', source: 'request' });
+  await b.engine.poll();
+  await b.engine.chain;
+  assert.ok(b.upcoming.some((u) => u.subsonic_id === 'jc2' && u.requestedBy === 'elf'), 'the asked-for artist’s track stays');
 });
 
 test('little Christmas jazz: a jazz run with the Christmas jazz in it; too little of the style: plain Christmas', async () => {

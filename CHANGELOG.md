@@ -4,6 +4,14 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-21
+
+### Changed
+- **A style run answers its own request.** For "Xmas jazz" the booth queued Beastie Boys' "Flute Loop", and for "Christmas jazz" RAYE live *at Montreux Jazz Festival*: the booth's guess at the style, played before the run started. When a request starts a style, Christmas or country run, the booth's track for it now comes out of the queue, so the run's first pick plays next. Artist and song requests keep the booth's track, which is what was asked for. A removed track that fits the run can still be picked later.
+
+### Fixed
+- **"Santa Fe" isn't Christmas.** A title with "Santa" counted as a Christmas song, so Christmas Jazz radio played Van Morrison's "Santa Fe" and Harry Connick, Jr.'s "On the Atchison, Topeka and the Santa Fe". Santa as a place (Santa Fe, Santa Monica, Santa Cruz, Santa Barbara…) no longer counts.
+
 ## [0.15.1] - 2026-12-21
 
 ### Fixed

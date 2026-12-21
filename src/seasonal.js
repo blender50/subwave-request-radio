@@ -5,7 +5,7 @@ const XMAS_TAG = /christmas|xmas|holiday|\bnoel\b|yule/i;
 // Album titles: not "holiday" ("Holiday" is a Madonna and a Green Day title, not a Christmas album).
 const XMAS_ALBUM = /christmas|xmas|\bnoel\b|yule/i;
 const XMAS_TITLE =
-  /\b(christmas|xmas|santa( claus)?|jingle|sleigh( ride)?|mistletoe|rudolph|reindeer|noel|nowell|yule(tide)?|silent night|o holy night|deck the halls?|feliz navidad|little drummer boy|frosty the snowman|winter wonderland|let it snow|joy to the world|hark the herald|away in a manger|o come,? all ye faithful|we three kings|god rest ye|carol of the bells|o little town of bethlehem|it came upon the midnight clear)\b/i;
+  /\b(christmas|xmas|santa( claus)?(?! (fe|monica|cruz|barbara|ana|rosa|maria|clara|catalina|teresa|lucia|marta|anna)\b)|jingle|sleigh( ride)?|mistletoe|rudolph|reindeer|noel|nowell|yule(tide)?|silent night|o holy night|deck the halls?|feliz navidad|little drummer boy|frosty the snowman|winter wonderland|let it snow|joy to the world|hark the herald|away in a manger|o come,? all ye faithful|we three kings|god rest ye|carol of the bells|o little town of bethlehem|it came upon the midnight clear)\b/i;
 
 // A track is a Christmas track if it's tagged as one, sits on a Christmas album, or has a clearly
 // Christmas title. Album titles use the tag words only ("Christmas Island", "The Christmas Spirit").

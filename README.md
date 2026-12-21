@@ -72,6 +72,7 @@ Each run keeps its set list: the booth's track for the request, then every track
   - **The booth picked a stand-in:** it becomes the seed, and the DJ says so. If the requested artist is on order, the sidecar checks the library every `ARRIVAL_CHECK_MINUTES` (3); when they land mid-run, one of their top tracks plays next ("Lou Reed just came into the stacks, so here's the one you asked for") and the run becomes theirs. Meanwhile the run leans toward the requested artist: candidates that are their relatives, or share the sound of their other relatives you own, rank higher than the stand-in's relatives alone would put them.
   - **The booth found nothing:** the sidecar takes the nearest artist (or track) you own, via Deezer.
   - **Nothing close:** the DJ says so, and the current seed carries on.
+- **A style, Christmas or country run** ("Christmas jazz", "some Canadian music"): the run answers the request itself, so the booth's track for it (its guess at the style) is taken out of the queue and the run's first pick plays next. If that track fits the run, it can still come up later.
 - **Steering** ("more", "mix it up", "more like this"): adjusts the current seed; the queue is not held.
 - **Requester names:** the player shortens them ("testy t."), so they're matched on the first word.
 
