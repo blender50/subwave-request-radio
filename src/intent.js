@@ -10,6 +10,7 @@ import { CHRISTMAS_WORDS } from './seasonal.js';
 //   { kind: 'name', name, adjust? }                   "play Foster the People" — artist or song, resolved against the library
 //   { kind: 'country', country, countryName, style? } "some Canadian music", "Aussie rock" — artists from a country
 //   { kind: 'genre', genre: 'christmas' }             "Christmas music", "holiday songs", "carols"
+//   { kind: 'genre', genre: 'christmas', style }      "Christmas jazz", "jazzy Christmas"
 // (Other genres — "some jazz", "blues radio" — arrive as 'name' and are matched against the
 // library's genre tags when no artist has that exact name.)
 //   { kind: 'unknown' }
@@ -66,6 +67,9 @@ export function parseRules(raw) {
   const bare = t.replace(/^(just|only|all|more|nothing but|something|anything)\s+/, '');
   const noun = bare.replace(NOUN, '');
   if (CHRISTMAS_WORDS.test(noun) && (noun !== 'holiday' || noun !== bare)) return { kind: 'genre', genre: 'christmas' };
+  // Christmas in a style: "Christmas jazz", "jazzy Christmas", "holiday blues", "country Christmas".
+  const xs = christmasStyle(noun);
+  if (xs) return { kind: 'genre', genre: 'christmas', style: xs };
 
   // Artists from a country ("Canadian radio", "music from Canada", "Aussie rock").
   const c = parseCountry(t);
@@ -118,6 +122,23 @@ export function parseRules(raw) {
 // Styles a listener might put after a country word. Anything else after it isn't a country request
 // ("Canadian Football" is not a style).
 const STYLE = /^(christmas|xmas|holiday|carols|rock|pop|folk|country|indie|punk|metal|hip hop|rap|jazz|blues|soul|r ?n ?b|r and b|electronic|dance|alternative|alt rock|new wave|synth ?pop|singer songwriter|reggae|hard rock|classic rock|indie rock|indie pop|folk rock|roots)$/;
+// "Christmas jazz" either way round: the style word ("jazzy" counts as jazz), or null.
+const STYLE_ADJ = { jazzy: 'jazz', bluesy: 'blues', soulful: 'soul', folky: 'folk', funky: 'funk', rockin: 'rock', rocking: 'rock', swinging: 'swing', swingin: 'swing' };
+const MORE_STYLES = /^(funk|swing|big band|lounge|classical|gospel|bluegrass|a cappella|choral|motown|crooner|easy listening)$/;
+export function christmasStyle(s) {
+  const words = String(s || '').split(' ');
+  const style = (w) => {
+    const x = STYLE_ADJ[w] || w;
+    return !CHRISTMAS_WORDS.test(x) && (STYLE.test(x) || MORE_STYLES.test(x)) ? x : null;
+  };
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(' ');
+    const b = words.slice(i).join(' ');
+    if (CHRISTMAS_WORDS.test(a) && style(b)) return style(b);
+    if (CHRISTMAS_WORDS.test(b) && style(a)) return style(a);
+  }
+  return null;
+}
 const NOUN = /\s+(music|artists?|bands?|acts?|songs?|stuff|tunes|tracks|radio|content|hits|ones?|classics)$/;
 
 export function parseCountry(t) {

@@ -40,6 +40,7 @@ It runs as a small sidecar container next to SUB/WAVE and talks to it over its A
 | `some jazz` / `blues radio` / `new wave music` | Genre radio, from the library genre with that exact name (at least 15 tracks; otherwise the booth handles it) |
 | `Christmas music` / `xmas songs` / `carols` | Christmas radio, any time of year |
 | `Canadian Christmas` | Canadian artists, Christmas songs only |
+| `Christmas jazz` / `jazzy Christmas` / `country Christmas` | Christmas songs in that style; with only a few, that style's run with them in it |
 
 Requests are parsed by plain rules first. Requests the rules can't handle can go to a model: set it up in **Settings → Request parsing** (or `INTENT_LLM_URL` and `INTENT_MODEL`). The model server is any OpenAI-compatible endpoint, including `/v1` (Ollama: `http://<host>:11434/v1`); **↻ List** fills the model drop-down from the server, and **Test** shows how a sample request is understood and how long it took. Choose the model your DJ already uses and Ollama never has to swap models. Thinking is switched off (`reasoning_effort: "none"`, the switch Ollama's `/v1` honours); a server that rejects that field is asked again without it. With no server or no model, the rules alone are used.
 
@@ -262,6 +263,8 @@ Every adjustable setting also has an environment variable (the commented-out sec
 - **Compose:** `git pull` (for the compose file and the skill), then `docker compose pull && docker compose up -d`. `IMAGE_TAG` in `.env` picks the tag. `.env` changes need the container recreated (`up -d` does it), because `env_file` is only read when the container is created.
 - **`docker run`:** `docker pull ghcr.io/blender50/subwave-request-radio:latest`, then remove the container and run the same command again. `data/` keeps everything.
 - **From source:** `git pull`, then restart it.
+
+**Moving to the Unraid template** from a container you set up yourself (or from compose): point the template's **Data** at the folder that holds `state.json`, `settings.json` and `events.jsonl`. If it points one level off, the sidecar starts empty, with no errors, and your settings, set lists and history sit unused in the other folder. To fix it, stop the container, move those files into the Data folder and start it again.
 
 Check the [changelog](CHANGELOG.md) for anything new in the skill: if `skill/request-radio` changed, copy it to SUB/WAVE again.
 

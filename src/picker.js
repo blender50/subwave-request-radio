@@ -16,6 +16,7 @@ export class Picker {
     this.sim = similar;
     this.shaping = shaping;
     this.cache = new Map(); // per-seed candidate pools
+    this.christmasStyleMin = 8; // a Christmas set in one style is short by nature
     this.genrePools = new Map(); // genre/Christmas pools, kept across seeds for half an hour
     this.now = () => new Date();
   }
@@ -57,7 +58,7 @@ export class Picker {
     if (!seed) return null;
     if (seed.mode === 'country') return this.nextCountry(st);
     if (seed.mode === 'genre') {
-      const pool = await this.genrePool(seed);
+      const pool = seed.christmas && seed.style ? await this.christmasStylePool(seed) : await this.genrePool(seed);
       return this.nextFromPool(st, pool, 'genre');
     }
     const arrived = seed.awaiting ? await this.arrivedRequest(st) : null;
@@ -100,9 +101,21 @@ export class Picker {
   // A library genre for what the listener asked ("jazz", "blues radio", "new wave music"): an exact
   // match on the library's own genre names, with enough tracks to make a run. Christmas is its own
   // pool (genre tags, Christmas albums and clearly Christmas titles).
-  async matchGenre(name) {
+  // Christmas in a style ("Christmas jazz"): the Christmas pool narrowed to the style, when that
+  // makes a set; else the style's own run with its Christmas songs in it (not much Christmas jazz in
+  // the stacks: jazz, and the Christmas jazz there is); else plain Christmas.
+  async matchGenre(name, style = null) {
     const k = norm(String(name).replace(/\s+(music|songs?|tunes|radio|stuff|tracks|hits|classics)$/i, ''));
     if (!k) return null;
+    if (k === 'christmas' && style) {
+      const { label, names, stylePool, styled } = await this.christmasInStyle(style);
+      if (styled.length >= this.christmasStyleMin) return { genre: `Christmas ${label}`, genres: names, christmas: true, style, tracks: styled.length };
+      if (stylePool.length >= GENRE_MIN_TRACKS) {
+        log.info('little Christmas in that style: the style, with its Christmas songs', { style, christmas: styled.length });
+        return { genre: label, genres: names, christmas: true, style, mix: true, tracks: stylePool.length };
+      }
+      log.info('too little in that style: plain Christmas', { style, christmas: styled.length, style_tracks: stylePool.length });
+    }
     if (k === 'christmas') {
       const pool = await this.genrePool({ christmas: true });
       return pool.length >= GENRE_MIN_TRACKS ? { genre: 'Christmas', genres: [], christmas: true, tracks: pool.length } : null;
@@ -111,6 +124,28 @@ export class Picker {
     const names = [...w.names.entries()].filter(([key]) => key === k).map(([, n]) => n);
     const tracks = names.reduce((a, n) => a + (w.count.get(norm(n)) || 0), 0);
     return names.length && tracks >= GENRE_MIN_TRACKS ? { genre: names[0], genres: names, christmas: false, tracks } : null;
+  }
+
+  // The library's genres of a style, kinds included ("Vocal Jazz" is jazz); the tracks under them;
+  // and the Christmas tracks in that style: tagged with it, or by an artist who plays it.
+  async christmasInStyle(style) {
+    const re = new RegExp(`(^| )${norm(style).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`);
+    const w = await this.genreWeights();
+    const names = [...w.names.entries()].filter(([key, n]) => re.test(key) && !isChristmas({ genres: [n] })).map(([, n]) => n);
+    const label = w.names.get(norm(style)) || style.replace(/\b\w/g, (c) => c.toUpperCase());
+    const stylePool = names.length ? await this.genrePool({ genres: names }) : [];
+    const players = new Set(stylePool.map((t) => norm(t.artist)));
+    const xmas = await this.genrePool({ christmas: true });
+    const styled = xmas.filter((t) => players.has(norm(t.artist)) || (t.genres || []).some((g) => re.test(norm(g))));
+    return { label, names, stylePool, styled };
+  }
+
+  async christmasStylePool(seed) {
+    const { stylePool, styled } = await this.christmasInStyle(seed.style);
+    if (!seed.mix) return styled;
+    const out = new Map(stylePool.map((t) => [t.id, t]));
+    for (const t of styled) out.set(t.id, t);
+    return [...out.values()];
   }
 
   async genrePool(seed) {

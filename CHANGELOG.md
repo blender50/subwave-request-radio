@@ -4,6 +4,14 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
+### Added
+- **Christmas in a style.** "Christmas jazz", "jazzy Christmas", "country Christmas" and "holiday blues" used to fall through to a name lookup and come back not found. Now they're a Christmas request in that style: the Christmas songs by artists who play it in your library (a jazz player's Christmas album counts, even tagged only "Christmas"), or tagged with it, as Christmas Jazz radio. With fewer than 8 of those, it's the style's own run with its Christmas songs mixed in; with too little of the style too, plain Christmas radio. It works in any month, like any Christmas request.
+
+### Changed
+- **README: moving to the Unraid template.** Under Updating: point the template's Data at the folder that holds `state.json`, because a path one level off starts the sidecar empty without an error, and how to move the files if that happened.
+
 ## [0.14.11] - 2026-12-20
 
 ### Fixed

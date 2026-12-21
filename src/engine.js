@@ -150,7 +150,7 @@ export class Engine {
       if (!hit && (intent.kind === 'country' || intent.kind === 'genre')) {
         // Nothing from there in the library (or the country map isn't built yet): say so, keep the run.
         pending.state = 'booth';
-        const what = intent.kind === 'country' ? intent.countryName : 'Christmas';
+        const what = intent.kind === 'country' ? intent.countryName : intent.style ? `Christmas ${intent.style}` : 'Christmas';
         this.announce(`I looked, but there's not enough ${what} in the stacks for a run. Send me an artist instead and I'll build around it.`);
       } else if (hit) {
         pending.state = 'hit';
@@ -204,8 +204,8 @@ export class Engine {
       return { mode: 'country', country: intent.country, countryName: intent.countryName, style: christmas ? 'Christmas' : intent.style || null, christmas, artist: null };
     }
     if (intent.kind === 'genre') {
-      const g = await this.picker.matchGenre(intent.genre).catch(() => null);
-      return g ? { mode: 'genre', genre: g.genre, genres: g.genres, christmas: g.christmas, artist: null } : null;
+      const g = await this.picker.matchGenre(intent.genre, intent.style).catch(() => null);
+      return g ? { mode: 'genre', genre: g.genre, genres: g.genres, christmas: g.christmas, ...(g.style ? { style: g.style, mix: !!g.mix } : {}), artist: null } : null;
     }
     if (intent.kind === 'artist' || (intent.kind === 'name' && intent.adjust)) {
       const a = await this.nd.findArtist(intent.artist || intent.name);

@@ -40,6 +40,10 @@ const cases = [
   ['play Holiday', { kind: 'name', name: 'Holiday' }],
   ['Canadian Christmas', { kind: 'country', country: 'CA', countryName: 'Canadian', style: 'christmas' }],
   ['some jazz', { kind: 'name', name: 'jazz' }],
+  ['play christmas jazz', { kind: 'genre', genre: 'christmas', style: 'jazz' }],
+  ['some jazzy Christmas music', { kind: 'genre', genre: 'christmas', style: 'jazz' }],
+  ['country christmas', { kind: 'genre', genre: 'christmas', style: 'country' }],
+  ['Christmas Vacation', { kind: 'name', name: 'Christmas Vacation' }],
 ];
 for (const [input, want] of cases) test(`rules: ${input}`, () => assert.deepEqual(parseRules(input), want));
 
@@ -62,8 +66,10 @@ const BR = [
 ];
 const JAZZ = Array.from({ length: 16 }, (_, i) => song(`jz${i}`, `Jazz Artist ${i % 4}`, `Jazz ${i}`, ['Jazz']));
 const XMAS_OTHERS = Array.from({ length: 12 }, (_, i) => song(`gx${i}`, `Crooner ${i % 3}`, `Winter Song ${i}`, ['Christmas Music']));
+// Jazz players' Christmas album, tagged only "Christmas Music": Christmas jazz by who plays it.
+const JAZZ_XMAS = Array.from({ length: 9 }, (_, i) => song(`jzx${i}`, `Jazz Artist ${i % 4}`, `Snowfall ${i}`, ['Christmas Music'], 'A Jazz Christmas'));
 const BLUES = Array.from({ length: 5 }, (_, i) => song(`bl${i}`, 'Blues Man', `Blues ${i}`, ['Blues']));
-const ALL = [...CASH, ...BR, ...JAZZ, ...XMAS_OTHERS, ...BLUES];
+const ALL = [...CASH, ...BR, ...JAZZ, ...XMAS_OTHERS, ...JAZZ_XMAS, ...BLUES];
 
 function setup({ month = 7, queueAhead = 1 } = {}) {
   const queued = [];
@@ -118,7 +124,7 @@ function setup({ month = 7, queueAhead = 1 } = {}) {
     await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'pat', text });
     await engine.chain;
   };
-  return { engine, store, queued, said, airNext, ask };
+  return { engine, store, queued, said, airNext, ask, picker };
 }
 
 test('"some jazz": Jazz radio from the library genre, nothing else', async () => {
@@ -145,6 +151,29 @@ test('Christmas music in July: asked for, so it plays — tagged, Christmas albu
   assert.ok(queued.length >= 8);
   assert.ok(queued.every(isChristmas), queued.map((t) => t.title).join(', '));
   assert.ok(said.some((s) => /We're on Christmas radio now/.test(s)), said.join(' | '));
+});
+
+test('"Christmas jazz": the Christmas songs of the library’s jazz players, nothing else', async () => {
+  const { engine, queued, airNext, ask } = setup({ month: 7 });
+  await ask('play christmas jazz');
+  assert.equal(engine.label(), 'Christmas Jazz radio');
+  for (let i = 0; i < 6; i++) await airNext();
+  assert.ok(queued.length >= 6);
+  assert.ok(queued.every((t) => t.id.startsWith('jzx')), queued.map((t) => t.title).join(', '));
+});
+
+test('little Christmas jazz: a jazz run with the Christmas jazz in it; too little of the style: plain Christmas', async () => {
+  const a = setup({ month: 7 });
+  a.picker.christmasStyleMin = 20; // 9 Christmas jazz tracks: too few for their own set
+  await a.ask('christmas jazz');
+  assert.equal(a.engine.label(), 'Jazz radio');
+  for (let i = 0; i < 24; i++) await a.airNext();
+  assert.ok(a.queued.every((t) => /^jz/.test(t.id)), a.queued.map((t) => t.title).join(', '));
+  assert.ok(a.queued.some((t) => /^jz\d/.test(t.id)), 'the rest of the jazz too');
+  assert.ok(a.queued.some((t) => t.id.startsWith('jzx')), 'its Christmas songs play, in July too');
+  const b = setup({ month: 7 });
+  await b.ask('christmas blues'); // 5 blues tracks: no run of its own
+  assert.equal(b.engine.label(), 'Christmas radio');
 });
 
 test('out of season, a Johnny Cash run leaves his Christmas songs out', async () => {
