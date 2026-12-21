@@ -68,8 +68,14 @@ const JAZZ = Array.from({ length: 16 }, (_, i) => song(`jz${i}`, `Jazz Artist ${
 const XMAS_OTHERS = Array.from({ length: 12 }, (_, i) => song(`gx${i}`, `Crooner ${i % 3}`, `Winter Song ${i}`, ['Christmas Music']));
 // Jazz players' Christmas album, tagged only "Christmas Music": Christmas jazz by who plays it.
 const JAZZ_XMAS = Array.from({ length: 9 }, (_, i) => song(`jzx${i}`, `Jazz Artist ${i % 4}`, `Snowfall ${i}`, ['Christmas Music'], 'A Jazz Christmas'));
+// One stray "Jazz" tag doesn't make Bob Dylan a jazz player.
+const DYLAN = [
+  ...Array.from({ length: 4 }, (_, i) => song(`dy${i}`, 'Bob Dylan', `Dylan ${i}`, ['Rock'])),
+  song('dy4', 'Bob Dylan', 'Dylan 4', ['Rock', 'Jazz']),
+  song('dyx', 'Bob Dylan', 'I’ll Be Home for Christmas', ['Christmas Music'], 'Christmas in the Heart'),
+];
 const BLUES = Array.from({ length: 5 }, (_, i) => song(`bl${i}`, 'Blues Man', `Blues ${i}`, ['Blues']));
-const ALL = [...CASH, ...BR, ...JAZZ, ...XMAS_OTHERS, ...JAZZ_XMAS, ...BLUES];
+const ALL = [...CASH, ...BR, ...JAZZ, ...XMAS_OTHERS, ...JAZZ_XMAS, ...DYLAN, ...BLUES];
 
 function setup({ month = 7, queueAhead = 1 } = {}) {
   const queued = [];
@@ -157,8 +163,8 @@ test('"Christmas jazz": the Christmas songs of the library’s jazz players, not
   const { engine, queued, airNext, ask } = setup({ month: 7 });
   await ask('play christmas jazz');
   assert.equal(engine.label(), 'Christmas Jazz radio');
-  for (let i = 0; i < 6; i++) await airNext();
-  assert.ok(queued.length >= 6);
+  for (let i = 0; i < 9; i++) await airNext();
+  assert.ok(queued.length >= 9);
   assert.ok(queued.every((t) => t.id.startsWith('jzx')), queued.map((t) => t.title).join(', '));
 });
 
@@ -168,7 +174,8 @@ test('little Christmas jazz: a jazz run with the Christmas jazz in it; too littl
   await a.ask('christmas jazz');
   assert.equal(a.engine.label(), 'Jazz radio');
   for (let i = 0; i < 24; i++) await a.airNext();
-  assert.ok(a.queued.every((t) => /^jz/.test(t.id)), a.queued.map((t) => t.title).join(', '));
+  assert.ok(a.queued.every((t) => t.id.startsWith('jzx') || t.genres.includes('Jazz')), a.queued.map((t) => t.title).join(', '));
+  assert.ok(!a.queued.some((t) => t.id === 'dyx'), 'not Dylan’s Christmas');
   assert.ok(a.queued.some((t) => /^jz\d/.test(t.id)), 'the rest of the jazz too');
   assert.ok(a.queued.some((t) => t.id.startsWith('jzx')), 'its Christmas songs play, in July too');
   const b = setup({ month: 7 });

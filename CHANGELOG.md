@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-21
+
+### Fixed
+- **Christmas jazz was Bob Dylan and Blue Rodeo.** v0.15.0 counted anyone with a single jazz-tagged track as a jazz player, and loose album tags made Dylan and Blue Rodeo qualify, so "play Christmas jazz" queued "I'll Be Home for Christmas" and "If We Make It Through December". An artist now plays a style when a third or more of their other tracks carry it. A Christmas track also counts if one tag says both ("Christmas Jazz"). With too few of those, it's the jazz run with them mixed in, as before.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added

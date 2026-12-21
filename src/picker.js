@@ -127,17 +127,37 @@ export class Picker {
   }
 
   // The library's genres of a style, kinds included ("Vocal Jazz" is jazz); the tracks under them;
-  // and the Christmas tracks in that style: tagged with it, or by an artist who plays it.
+  // and the Christmas tracks in that style: tagged as both ("Christmas Jazz"), or by an artist who
+  // plays it — a third or more of their other tracks carry it. One stray tag doesn't make a player:
+  // album tags are loose (a Bob Dylan or Blue Rodeo record tagged "Jazz" somewhere).
   async christmasInStyle(style) {
     const re = new RegExp(`(^| )${norm(style).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`);
     const w = await this.genreWeights();
     const names = [...w.names.entries()].filter(([key, n]) => re.test(key) && !isChristmas({ genres: [n] })).map(([, n]) => n);
     const label = w.names.get(norm(style)) || style.replace(/\b\w/g, (c) => c.toUpperCase());
     const stylePool = names.length ? await this.genrePool({ genres: names }) : [];
-    const players = new Set(stylePool.map((t) => norm(t.artist)));
     const xmas = await this.genrePool({ christmas: true });
-    const styled = xmas.filter((t) => players.has(norm(t.artist)) || (t.genres || []).some((g) => re.test(norm(g))));
+    const players = await this.stylePlayers(style, re, xmas);
+    const both = (t) => (t.genres || []).some((g) => re.test(norm(g)) && isChristmas({ genres: [g] }));
+    const styled = xmas.filter((t) => players.has(norm(t.artist)) || both(t));
     return { label, names, stylePool, styled };
+  }
+
+  async stylePlayers(style, re, xmas) {
+    const key = `players:${norm(style)}`;
+    const hit = this.genrePools.get(key);
+    if (hit && Date.now() - hit.at < 30 * 60e3) return hit.pool;
+    const ids = new Map();
+    for (const t of xmas) if (t.artistId && !ids.has(norm(t.artist))) ids.set(norm(t.artist), t.artistId);
+    const players = new Set();
+    for (const [a, id] of [...ids].slice(0, 300)) {
+      const rest = (await this.nd.artistSongs(id).catch(() => [])).filter((t) => !isChristmas(t));
+      const inStyle = rest.filter((t) => (t.genres || []).some((g) => re.test(norm(g)))).length;
+      if (rest.length && inStyle * 3 >= rest.length) players.add(a);
+    }
+    log.info('style players', { style, christmasArtists: ids.size, players: [...players].slice(0, 20) });
+    this.genrePools.set(key, { at: Date.now(), pool: players });
+    return players;
   }
 
   async christmasStylePool(seed) {
