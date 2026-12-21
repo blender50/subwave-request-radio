@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { parseIntent } from './intent.js';
 import { showMatches } from './subwave.js';
-import { norm, sameArtist, editDistance, leadArtist } from './navidrome.js';
+import { norm, sameArtist, editDistance, leadArtist, songKey } from './navidrome.js';
 import { albumDir } from './picker.js';
 import { log } from './log.js';
 import { isChristmas } from './seasonal.js';
@@ -394,6 +394,7 @@ export class Engine {
     if (id) st.playedIds = [id, ...st.playedIds.filter((x) => x !== id)].slice(0, MAX_PLAYED);
     this.noteAired(e, mine);
     if (e.artist) st.recentArtists = [e.artist, ...st.recentArtists].slice(0, 20);
+    if (songKey(e.title)) st.recentSongs = [songKey(e.title), ...(st.recentSongs || [])].slice(0, 40);
     if (ours) st.queuedByUs = st.queuedByUs.filter((q) => q.id !== id);
 
     if (st.seed) {

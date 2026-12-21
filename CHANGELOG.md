@@ -4,6 +4,11 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-21
+
+### Fixed
+- **The same song back to back.** Christmas radio queued Frank Sinatra's "Silent Night" and then Dean Martin's: each pick follows the sound of the one before, and nothing sounds more like a "Silent Night" than another one. A song (by title, whoever sings it, with "(Remastered)" or " - Live" ignored) now isn't picked again until 25 tracks have aired, in every kind of run. Our picks still in the queue count as already played.
+
 ## [0.15.2] - 2026-12-21
 
 ### Changed

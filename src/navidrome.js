@@ -233,6 +233,12 @@ export function leadArtist(s) {
   return norm(s).replace(/ and the .*$/, '');
 }
 
+// The song a title names, whoever sings it: "Silent Night (Remastered)", "Silent Night - Live" and
+// Dean Martin's "Silent Night" are one song.
+export function songKey(title) {
+  return norm(String(title || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+[-–—]\s+.*$/, ''));
+}
+
 export function norm(s) {
   return String(s || '')
     .toLowerCase()

@@ -14,6 +14,7 @@ export function freshState() {
     sinceRequest: 0, // tracks since the last listener request (drives "send in requests")
     playedIds: [], // never repeat a track within a show
     recentArtists: [], // most recent first
+    recentSongs: [], // songKey of what aired, most recent first: one song isn't played twice close together
     queuedByUs: [], // { id, at } — ids we queued, so we don't mistake them for requests
     pending: [], // listener requests awaiting the booth: { requestedBy, text, intent, at, announcedMiss }
     announcements: [], // lines to say at the next track start

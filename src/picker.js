@@ -1,8 +1,9 @@
-import { norm, sameArtist, leadArtist } from './navidrome.js';
+import { norm, sameArtist, leadArtist, songKey } from './navidrome.js';
 import { log } from './log.js';
 import { libraryGenresFor } from './similar.js';
 import { isChristmas, inSeason } from './seasonal.js';
 
+const SONG_GAP = 25; // tracks before the same song (anyone's version) may play again
 const GENRE_MIN_TRACKS = 15; // fewer and a genre run would loop: leave the request to the booth
 const XMAS_SEARCHES = ['christmas', 'xmas', 'santa', 'jingle', 'sleigh', 'mistletoe', 'rudolph', 'reindeer', 'noel', 'silent night', 'holy night', 'deck the hall', 'feliz navidad', 'drummer boy', 'wonderland', 'let it snow', 'joy to the world', 'carol of the bells'];
 
@@ -87,7 +88,7 @@ export class Picker {
     const refSong = ref ? await this.nd.getSong(ref).catch(() => null) : null;
     const refGenres = new Set((refSong?.genres || []).map(norm));
     for (const relaxed of [false, true]) {
-      const ok = pool.filter((t) => (relaxed ? !st.playedIds.includes(t.id) && !this.unfit(st, t) : this.eligible(st, t)));
+      const ok = pool.filter((t) => (relaxed ? !st.playedIds.includes(t.id) && !this.unfit(st, t) && !this.repeatsSong(st, t) : this.eligible(st, t)));
       if (!ok.length) continue;
       const scored = shuffle(ok).map((t) => ({ t, s: (t.genres || []).filter((g) => refGenres.has(norm(g))).length }));
       scored.sort((a, b) => b.s - a.s);
@@ -218,9 +219,17 @@ export class Picker {
     return pool;
   }
 
+  // WWARDJD: never the same song twice close together, whoever sings it. A sound-alike of Sinatra's
+  // "Silent Night" is Dean Martin's "Silent Night". Our picks still waiting count as just played.
+  repeatsSong(st, t) {
+    const k = songKey(t.title);
+    if (!k) return false;
+    return (st.queuedByUs || []).some((q) => songKey(q.title) === k) || (st.recentSongs || []).slice(0, SONG_GAP).includes(k);
+  }
+
   eligible(st, t, { allowSeedArtist = true } = {}) {
     if (!t?.id || st.playedIds.includes(t.id)) return false;
-    if (this.unfit(st, t)) return false;
+    if (this.unfit(st, t) || this.repeatsSong(st, t)) return false;
     const a = norm(t.artist);
     if (!allowSeedArtist && st.seed && a === norm(st.seed.artist)) return false;
     // One track per compilation per run: a soundtrack's album-wide tags ("Swordfish": Electronic,
@@ -319,7 +328,7 @@ export class Picker {
     const tiers = seed.missing && !seed.artistId ? [(c) => c.bonus > 0, () => true] : [() => true];
     for (const relaxed of [false, true]) for (const tier of tiers) {
       const ok = ranked.filter((c) =>
-        tier(c) && (relaxed ? c.id && !st.playedIds.includes(c.id) && !this.unfit(st, c) : this.eligible(st, c, { allowSeedArtist: false })),
+        tier(c) && (relaxed ? c.id && !st.playedIds.includes(c.id) && !this.unfit(st, c) && !this.repeatsSong(st, c) : this.eligible(st, c, { allowSeedArtist: false })),
       );
       if (ok.length) {
         const c = ok[Math.floor(Math.random() * Math.min(ok.length, 4))]; // variety among the best few

@@ -79,8 +79,9 @@ const DYLAN = [
   song('dy4', 'Bob Dylan', 'Dylan 4', ['Rock', 'Jazz']),
   song('dyx', 'Bob Dylan', 'I’ll Be Home for Christmas', ['Christmas Music'], 'Christmas in the Heart'),
 ];
+const SILENT = song('gxs', 'Crooner 9', 'Silent Night (Remastered)', ['Christmas Music']);
 const BLUES = Array.from({ length: 5 }, (_, i) => song(`bl${i}`, 'Blues Man', `Blues ${i}`, ['Blues']));
-const ALL = [...CASH, ...BR, ...JAZZ, ...XMAS_OTHERS, ...JAZZ_XMAS, ...DYLAN, ...BLUES];
+const ALL = [...CASH, ...BR, ...JAZZ, ...XMAS_OTHERS, ...JAZZ_XMAS, ...DYLAN, SILENT, ...BLUES];
 
 function setup({ month = 7, queueAhead = 1 } = {}) {
   const queued = [];
@@ -140,7 +141,7 @@ function setup({ month = 7, queueAhead = 1 } = {}) {
     await engine.onWebhook({ event: 'request.received', simulated: true, requestedBy: 'pat', text });
     await engine.chain;
   };
-  return { engine, store, queued, said, airNext, ask, picker, upcoming };
+  return { engine, store, queued, said, airNext, ask, picker, upcoming, subwave };
 }
 
 test('"some jazz": Jazz radio from the library genre, nothing else', async () => {
@@ -207,6 +208,16 @@ test('little Christmas jazz: a jazz run with the Christmas jazz in it; too littl
   const b = setup({ month: 7 });
   await b.ask('christmas blues'); // 5 blues tracks: no run of its own
   assert.equal(b.engine.label(), 'Christmas radio');
+});
+
+test('never the same song twice close together, whoever sings it: two "Silent Night"s that sound alike', async () => {
+  const { queued, airNext, ask, subwave } = setup({ month: 12 });
+  subwave.similarTracks = async () => ({ results: [{ id: 'jcx1' }, { id: 'gxs' }] }); // each other's nearest sound
+  await ask('play some Christmas music');
+  for (let i = 0; i < 10; i++) await airNext();
+  const silent = queued.filter((t) => /^silent night/i.test(t.title));
+  assert.ok(queued.length >= 10);
+  assert.ok(silent.length <= 1, queued.map((t) => `${t.title} (${t.artist})`).join(', '));
 });
 
 test('out of season, a Johnny Cash run leaves his Christmas songs out', async () => {
