@@ -9,6 +9,8 @@ the station's normal rotation, and the DJ invites requests:
 
 It stays that way until the next request.
 
+**Running it?** I'd love to hear from you, even just a "works here". [Say hi in Discussions](https://github.com/blender50/subwave-request-radio/discussions/1).
+
 ![The Live tab during a Tragically Hip run: what the show is built around, steering, gauges, the queue and the activity feed](docs/img/live.png)
 
 It runs as a small sidecar container next to SUB/WAVE and talks to it over its API and webhooks; SUB/WAVE itself is unchanged. Tested against SUB/WAVE **v1.35.0** with Navidrome 0.65. This is an independent add-on, not part of SUB/WAVE, and provided as-is.
@@ -332,6 +334,10 @@ Every change adds a line to `CHANGELOG.md` under **Unreleased**, in the same com
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Say hi
+
+If you run Request Radio, tell me about it in [Discussions](https://github.com/blender50/subwave-request-radio/discussions/1): your setup, what works, what doesn't, what you'd like next. Bugs go in [issues](https://github.com/blender50/subwave-request-radio/issues).
 
 ## License
 

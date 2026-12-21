@@ -4,6 +4,9 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- **Discussions are open.** If you run Request Radio, [say hi](https://github.com/blender50/subwave-request-radio/discussions/1): a line near the top of the README and a Say hi section point there.
+
 ## [0.15.3] - 2026-12-21
 
 ### Fixed
