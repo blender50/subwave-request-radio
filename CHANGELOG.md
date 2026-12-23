@@ -8,6 +8,7 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 - **Discussions are open.** If you run Request Radio, [say hi](https://github.com/blender50/subwave-request-radio/discussions/1): a line near the top of the README and a Say hi section point there.
 
 ### Docs
+- **README: a suggested show brief.** Step 4 of Install now has a brief to start from. It credits a listener only by the name their request came with, because the brief reaches every segment, and "credit whoever asked by name" once had the DJ invent a requester in a time check (SUB/WAVE #2644). It also leaves out what plays next (the DJ can't see the sidecar's plans) and inviting requests (the sidecar's own prompts back off over a long quiet).
 - **docs/subwave-issue-dig-airs-at-track-end.md:** filed as [SUB/WAVE #2756](https://github.com/perminder-klair/subwave/issues/2756). A now-playing dig aired in the last seconds of "Hey Boy Hey Girl", the right place since #2275, but worded as its intro ("And now…").
 - **docs/subwave-issue-dig-invented-sample.md:** filed as [SUB/WAVE #2757](https://github.com/perminder-klair/subwave/issues/2757). The same dig said "Hey Boy Hey Girl" is built on "The Great Gig in the Sky"; it samples "The Roof Is on Fire". Suggests checking that a named work appears in the search results, and MusicBrainz sample relationships.
 

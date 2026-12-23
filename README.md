@@ -245,7 +245,19 @@ Then go to Skills → Rescan, enable the skill, and assign it to the show's host
 
 ### 4. Create the show
 
-Name it **Request Radio** (or change the name the sidecar looks for in Settings → Show). Set a brief, and leave the following empty: preparation skill, programme, music filters and playlist anchor. The host persona's **Language** should be English only: a second writing language (e.g. `pt-BR`) makes the DJ write whole lines in it, which an English voice reads as gibberish.
+Name it **Request Radio** (or change the name the sidecar looks for in Settings → Show). Set a brief (a suggested one is below), and leave the following empty: preparation skill, programme, music filters and playlist anchor. The host persona's **Language** should be English only: a second writing language (e.g. `pt-BR`) makes the DJ write whole lines in it, which an English voice reads as gibberish.
+
+A brief that works well:
+
+> Request Radio: a listener-driven show. It opens on the station's regular rotation, and every request sets what the next run is built around: an artist becomes that artist plus similar acts, a song becomes music that sounds like it, and a style or a country becomes a run of it. When a listener's request comes in, credit them by the name it came with. Never name a listener otherwise. Don't promise what will play next or what's in the library: the show's own announcements cover that. If we don't have what someone asked for, say so warmly. Make every change of direction feel like a smooth handover, never a hard cut. Keep links short and let the music carry the show.
+
+The brief goes into the prompt of **every** segment in the show, including time checks and station IDs that have nothing to do with a request. So word any instruction about listeners so it only applies when there is one. A plain "credit whoever asked by name" once made the DJ thank a made-up listener in a time check ([SUB/WAVE #2644](https://github.com/perminder-klair/subwave/issues/2644)).
+
+Two things it leaves out on purpose:
+- **What plays next.** The DJ can't see the sidecar's plans (what's queued, what's on order from Lidarr, a style run replacing the booth's guess), so a promise like "let's go to RAYE instead" can name a track that never airs. The sidecar's own lines ("We're on Christmas Jazz radio now", "just came into the stacks…") cover it.
+- **Inviting requests.** The sidecar asks for requests itself and backs off over a long quiet. A brief that says "keep inviting requests" puts an invitation in every segment, all night.
+
+Short, plain sentences work best: a small model follows a concrete rule more reliably than tone guidance.
 
 ### 5. Set it up in the web UI
 
