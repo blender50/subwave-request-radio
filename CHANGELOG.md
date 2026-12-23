@@ -7,6 +7,10 @@ Notable changes to subwave-request-radio. The format follows [Keep a Changelog](
 ### Added
 - **Discussions are open.** If you run Request Radio, [say hi](https://github.com/blender50/subwave-request-radio/discussions/1): a line near the top of the README and a Say hi section point there.
 
+### Docs
+- **docs/subwave-issue-dig-airs-at-track-end.md:** filed as [SUB/WAVE #2756](https://github.com/perminder-klair/subwave/issues/2756). A now-playing dig aired in the last seconds of "Hey Boy Hey Girl", the right place since #2275, but worded as its intro ("And now…").
+- **docs/subwave-issue-dig-invented-sample.md:** filed as [SUB/WAVE #2757](https://github.com/perminder-klair/subwave/issues/2757). The same dig said "Hey Boy Hey Girl" is built on "The Great Gig in the Sky"; it samples "The Roof Is on Fire". Suggests checking that a named work appears in the search results, and MusicBrainz sample relationships.
+
 ## [0.15.3] - 2026-12-21
 
 ### Fixed
